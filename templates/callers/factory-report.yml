@@ -1,0 +1,24 @@
+# Calls the software factory. Keep this file's name and "name:": the factory looks runs up by them.
+name: "Factory - Report"
+
+on:
+  issues:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: 'Issue number, or "all"'
+        required: true
+        default: all
+
+jobs:
+  report:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: yasirpucit/software-factory/.github/workflows/report.yml@v0
+    with:
+      factory_ref: v0
+      issue: ${{ inputs.issue }}
+    secrets: inherit

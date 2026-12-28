@@ -1,0 +1,18 @@
+# Calls the software factory. Keep this file's name and "name:": the factory looks runs up by them.
+name: "Factory 3 - Review and approve"
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+jobs:
+  review:
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+    uses: yasirpucit/software-factory/.github/workflows/review.yml@v0
+    with:
+      factory_ref: v0
+    secrets: inherit

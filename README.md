@@ -12,20 +12,57 @@ Add the `factory` label to an issue, and a team of Claude Code agents takes it f
 
 A project board, per-ticket reports and weekly metrics show what happened and what it cost.
 
-> **Status:** private alpha. Used in production on one project; v1.0 and setup docs are coming.
+> **Status:** private alpha. The engine was moved here from its first project and is not
+> generalised yet: it still assumes an npm project. See [docs/phase-1-notes.md](docs/phase-1-notes.md).
 
-## How a project uses it
+## What is where
 
-Each project keeps a few short caller workflows that point here:
+| Path | What |
+|---|---|
+| `.github/workflows/` | The reusable workflows: `intake`, `build`, `review`, `board`, `stop`, `followups`, `report`, `metrics` (and `ci`, for this repo) |
+| `factory/scripts/` | Board, record, report and metrics scripts |
+| `factory/agents/` | The agents' instructions |
+| `factory/claude/` | Claude Code settings and guardrail hooks |
+| `factory/routing.json` | Which reviewers and models run at each risk level |
+| `templates/callers/` | The workflow files a project copies |
+| `tests/` | Offline tests of the board rules |
+
+## How a project calls it
+
+Copy `templates/callers/*.yml` into the project's `.github/workflows/`, keeping the file names.
+Each one holds the triggers and permissions, and calls the workflow here:
 
 ```yaml
 jobs:
   review:
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
     uses: yasirpucit/software-factory/.github/workflows/review.yml@v0
+    with:
+      factory_ref: v0
     secrets: inherit
 ```
 
-The engine (workflows, scripts, agents, guardrails) lives in this repo; each project keeps only its settings and its own `scripts/checks.sh`.
+Keep `@v0` and `factory_ref` the same: the first picks the workflow, the second the scripts and
+agents it uses.
+
+The project keeps `CLAUDE.md`, `scripts/checks.sh`, `.github/factory-sensitive-paths.txt` and, for
+now, its own copy of `.claude/` ([why](docs/phase-1-notes.md#the-projects-claude-must-stay)).
+
+### Setup
+
+- **Visibility:** a public project can only call this repo if this repo is public too. A private
+  project can call it while it is private, with Settings > Actions > General > Access allowing it.
+- **Same owner:** the project and this repo must have the same owner.
+- **GitHub App:** the factory app must be installed on the project and on this repo.
+- **Secrets** (in the project): `CLAUDE_CODE_OAUTH_TOKEN`, `FACTORY_APP_PRIVATE_KEY`,
+  `FACTORY_PROJECT_TOKEN`.
+- **Variables** (in the project): `FACTORY_APP_CLIENT_ID`, `FACTORY_BOT_NAME`,
+  `FACTORY_PROJECT_OWNER`, `FACTORY_PROJECT_NUMBER`; optional `FACTORY_AUTONOMY`,
+  `FACTORY_MAX_ROUNDS`, `FACTORY_HUMAN_REVIEWERS`, `FACTORY_TIMEZONE`.
 
 ## License
 

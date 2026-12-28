@@ -1,0 +1,15 @@
+# Calls the software factory. Keep this file's name and "name:": the factory looks runs up by them.
+name: "Factory - Create follow-ups"
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  followups:
+    permissions:
+      issues: write
+    uses: yasirpucit/software-factory/.github/workflows/followups.yml@v0
+    with:
+      factory_ref: v0
+    secrets: inherit

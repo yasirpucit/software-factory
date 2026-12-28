@@ -1,0 +1,17 @@
+# Calls the software factory. Keep this file's name and "name:": the factory looks runs up by them.
+name: "Factory - Stop"
+
+on:
+  issues:
+    types: [closed]
+
+jobs:
+  stop:
+    permissions:
+      actions: write
+      issues: read
+      pull-requests: read
+    uses: yasirpucit/software-factory/.github/workflows/stop.yml@v0
+    with:
+      factory_ref: v0
+    secrets: inherit

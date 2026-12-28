@@ -1,0 +1,21 @@
+# Calls the software factory. Keep this file's name and "name:": the factory looks runs up by them.
+name: "Factory - Board"
+
+on:
+  issues:
+    types: [labeled, unlabeled, closed, reopened]
+  pull_request:
+    types: [labeled, unlabeled, closed]
+  issue_comment:
+    types: [created]
+
+jobs:
+  board:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: yasirpucit/software-factory/.github/workflows/board.yml@v0
+    with:
+      factory_ref: v0
+    secrets: inherit
