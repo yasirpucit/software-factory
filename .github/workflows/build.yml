@@ -283,8 +283,8 @@ jobs:
           git config user.name "$BOT"
           git config user.email "${BOT_ID}+${BOT}@users.noreply.github.com"
 
-          git add -A -- . ':(exclude).factory' ':(exclude).factory-engine' \
-            ':(exclude).claude/agents' ':(exclude).claude/hooks' ':(exclude).claude/settings.json'
+          git add -A -- .
+          git reset -q -- .factory .factory-engine .claude/agents .claude/hooks .claude/settings.json
           if git diff --cached --quiet; then
             escalate "$(printf '### Factory builder produced no changes\n\n%s' "$SUMMARY")"
             exit 0
