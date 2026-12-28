@@ -47,8 +47,6 @@ jobs:
         with:
           client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.repository }},software-factory
 
       - name: Check out the factory engine
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,7 +55,6 @@ jobs:
           ref: ${{ inputs.factory_ref }}
           path: .factory-engine
           sparse-checkout: factory
-          token: ${{ steps.app.outputs.token }}
           persist-credentials: false
 
       - name: Check out factory-reports

@@ -7,31 +7,20 @@ board scenarios and local runs of the changed steps.
 
 ## Before the first run
 
-1. **Visibility blocks the first project.** `task-manager-frontend` is public and this repo is
-   private. GitHub only lets a public repo call workflows in public repos
-   ([access table](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#access-to-reusable-workflows)).
-   Make this repo public, or the project private.
-2. Install the factory app on this repo. Otherwise every token step that names it fails.
-3. Create the `v0` tag.
-4. In the project, replace the eight `factory-*.yml` files with `templates/callers/`, and delete
+1. Create the `v0` tag.
+2. In the project, replace the eight `factory-*.yml` files with `templates/callers/`, and delete
    `factory-tests.yml`: it tests a step that now lives here.
+
+This repo is public, so public and private projects can call it, and the factory app does not need
+to be installed here.
 
 ## Behaviour differences
 
 ### Tokens
 
-- **The app token now reaches this repo too.** It has the app's full permissions on both repos, and
-  the build job gives it to the builder and stores it in the checkout's git config. A compromised
-  builder run could therefore write to the factory itself. Before, it could only reach the project.
-  Recommended next: a separate read-only token for the engine checkout, and the main token scoped
-  to the project again.
-- `guard` (in review) and `stop` read no engine files, so their tokens still cover only the project.
-- The board job and review's `board-checks` job did not use the app before. They now mint a
-  token, limited to reading contents, to get `board.sh`. If that fails, the card isn't updated and
-  the job still passes.
-- If the app token can't be minted, error records are not saved, and the weekly metrics issue is
-  not posted. Both used to fall back to `github.token`, which can't read this repo while it is
-  private. The failure comments and labels still fall back to it.
+None. The app tokens cover only the calling project, the same jobs use them as before, and error
+records and the weekly metrics issue still fall back to `github.token`. The engine is checked out
+without the app token.
 
 ### The project's .claude must stay
 
@@ -74,7 +63,5 @@ an agent here must also be made in the project until this is solved.
   don't state outright that a called workflow sees the caller's variables. If it doesn't, the first
   token step fails with "The 'client-id' input must be set"; they would then need to be inputs.
 - **`stop.yml`** accepts `factory_ref` but doesn't check out the engine, because it uses no file from it.
-- Tokens name the project as `github.repository` (owner/name), which the token action accepts.
-  It is set on every event, including schedules.
 - `if:` conditions and concurrency groups stay in the called workflows. The callers have neither:
   the same group in both would make a run cancel itself.

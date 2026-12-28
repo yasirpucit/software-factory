@@ -12,7 +12,7 @@ Add the `factory` label to an issue, and a team of Claude Code agents takes it f
 
 A project board, per-ticket reports and weekly metrics show what happened and what it cost.
 
-> **Status:** private alpha. The engine was moved here from its first project and is not
+> **Status:** public alpha. The engine was moved here from its first project and is not
 > generalised yet: it still assumes an npm project. See [docs/phase-1-notes.md](docs/phase-1-notes.md).
 
 ## What is where
@@ -54,10 +54,10 @@ now, its own copy of `.claude/` ([why](docs/phase-1-notes.md#the-projects-claude
 
 ### Setup
 
-- **Visibility:** a public project can only call this repo if this repo is public too. A private
-  project can call it while it is private, with Settings > Actions > General > Access allowing it.
-- **Same owner:** the project and this repo must have the same owner.
-- **GitHub App:** the factory app must be installed on the project and on this repo.
+- **Same owner:** the callers use `secrets: inherit`, so for now the project and this repo must have
+  the same owner.
+- **GitHub App:** the factory app must be installed on the project. This repo is public, so the
+  workflows read it without the app.
 - **Secrets** (in the project): `CLAUDE_CODE_OAUTH_TOKEN`, `FACTORY_APP_PRIVATE_KEY`,
   `FACTORY_PROJECT_TOKEN`.
 - **Variables** (in the project): `FACTORY_APP_CLIENT_ID`, `FACTORY_BOT_NAME`,

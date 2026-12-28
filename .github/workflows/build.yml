@@ -40,8 +40,6 @@ jobs:
         with:
           client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.repository }},software-factory
 
       # A closed issue is a stopped ticket (see stop.yml). The next step waits on this one
       # and every later step waits on that one, so the run ends successfully, with no comment and no
@@ -135,7 +133,6 @@ jobs:
           ref: ${{ inputs.factory_ref }}
           path: .factory-engine
           sparse-checkout: factory
-          token: ${{ steps.app.outputs.token }}
           persist-credentials: false
 
       - name: Prepare branch and task files
@@ -326,7 +323,6 @@ jobs:
           ref: ${{ inputs.factory_ref }}
           path: .factory-engine
           sparse-checkout: factory
-          token: ${{ steps.app.outputs.token }}
           persist-credentials: false
 
       - name: Record build

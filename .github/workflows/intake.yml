@@ -41,8 +41,6 @@ jobs:
         with:
           client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.repository }},software-factory
 
       # A closed issue is a stopped ticket (see stop.yml): every step below waits on this one,
       # so the run ends successfully, with no comment and no label.
@@ -74,7 +72,6 @@ jobs:
           ref: ${{ inputs.factory_ref }}
           path: .factory-engine
           sparse-checkout: factory
-          token: ${{ steps.app.outputs.token }}
           persist-credentials: false
 
       - name: Install the factory's agents and guardrails
