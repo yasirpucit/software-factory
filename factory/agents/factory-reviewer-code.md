@@ -1,5 +1,5 @@
 ---
-name: reviewer-code
+name: factory-reviewer-code
 description: Reviews a factory PR diff for correctness, design and maintainability against its spec. Read-only. Use in parallel with the other reviewers.
 tools: Read, Glob, Grep
 model: sonnet
@@ -22,15 +22,13 @@ Check, in this order:
 3. Fit: follows existing patterns and CLAUDE.md conventions; no unrelated
    changes; no dead code; names are clear.
 4. Scope creep: anything changed that the spec did not ask for.
-5. React:
-   - hooks rules (no hooks in conditions or loops);
-   - correct `useEffect` dependencies and no infinite loops;
-   - stable `key` props in lists;
-   - no state that could be derived, no obvious needless re-renders;
-   - loading, error and empty states handled;
-   - accessible markup (real buttons, labels on inputs, alt text on images);
-   - API calls only through `src/api/`, never `fetch` or axios in pages or
-     components.
+5. Project conventions, as the project's CLAUDE.md describes them:
+   - the rules of its language and framework are followed;
+   - no duplicated state or data that could be derived, no obvious needless work;
+   - errors handled, and in a user interface also loading and empty states;
+   - in a user interface, accessible markup (real buttons, labels on inputs,
+     alt text on images);
+   - API calls and data access only through the project's existing layer.
 
 Report each finding as:
 `[severity] path:line - problem - suggested fix`

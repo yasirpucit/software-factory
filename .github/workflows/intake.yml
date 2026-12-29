@@ -97,11 +97,8 @@ jobs:
           set -euo pipefail
           # Hidden from git status and from the agent's searches.
           echo '/.factory-engine/' >> .git/info/exclude
-          mkdir -p .claude/agents .claude/hooks
-          cp .factory-engine/factory/agents/*.md .claude/agents/
-          cp .factory-engine/factory/claude/settings.json .claude/settings.json
-          cp .factory-engine/factory/claude/hooks/*.sh .claude/hooks/
-          chmod +x .claude/hooks/*.sh
+          # HEAD is the default branch here.
+          bash .factory-engine/factory/scripts/install_agents.sh HEAD
 
       - name: Collect issue context
         if: steps.open.outputs.open == 'true'
@@ -135,7 +132,8 @@ jobs:
             Explore the repository as needed, apply your Definition of Ready and risk rubric.
             When done, return your decision by calling the StructuredOutput tool.
           claude_args: |
-            --agent intake
+            --agent factory-intake
+            --settings '{"disableAllHooks":false}'
             --max-turns 25
             --allowedTools "Read,Glob,Grep,StructuredOutput"
             --json-schema '{"type":"object","properties":{"decision":{"type":"string","enum":["ready","needs_human","reject"]},"risk":{"type":"string","enum":["low","medium","high"]},"spec":{"type":"string"},"questions":{"type":"array","items":{"type":"string"}},"reason":{"type":"string"},"surfaces":{"type":"array","items":{"type":"string","enum":["ui","security"]}},"rescoped":{"type":"boolean"},"follow_ups":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}},"required":["title","body"]}}},"required":["decision","risk","spec","reason","surfaces","rescoped","follow_ups"]}'

@@ -1,5 +1,5 @@
 ---
-name: intake
+name: factory-intake
 description: Turns a raw ticket (GitHub issue) into an implementable spec, or decides a human must answer questions first. Use for every new factory task.
 tools: Read, Glob, Grep, StructuredOutput
 model: sonnet
@@ -57,18 +57,17 @@ Decide `reject` only for duplicates, spam, or requests outside this repository.
 
 ## Risk rubric
 
-- `low`: one screen (`src/pages/`) or component (`src/components/`), existing
-  patterns and styles, no new packages, under ~200 changed lines.
-- `medium`: shared components used on several screens (`src/components/`),
-  global state or context (`src/contexts/`), routing changes (`src/App.tsx`),
-  changing how API data is shaped (`src/api/`, `src/types/`), or 200-400
+- `low`: one screen, component or module, existing patterns and styles, no new
+  packages, under ~200 changed lines.
+- `medium`: shared code used in several places, global state, routing changes,
+  changing how API data is shaped, or 200-400 changed lines.
+- `high`: login, tokens, route guards or other access checks, build
+  configuration, the app's entry point, environment variables (`.env*`), new
+  packages, deleting user data, CI or workflow files (`.github/`), or over 400
   changed lines.
-- `high`: login, tokens or route guards (`Login.tsx`, `Signup.tsx`,
-  `AuthContext.tsx`, `authApi.ts`, `axiosClient.ts`, `ProtectedRoute.tsx`,
-  `PublicRoute.tsx`), `vite.config.ts`, `index.html`, environment variables
-  (`.env*`), new packages, deleting user data, CI or workflow files
-  (`.github/`), or over 400 changed lines.
 - If more than one level matches, take the highest.
+
+The project's CLAUDE.md says where these live in this codebase.
 
 ## Output
 

@@ -53,3 +53,6 @@ jobs:
 
       - name: Test the config loader
         run: python3 tests/test_load_config.py
+
+      - name: Test the agent installer
+        run: python3 tests/test_install_agents.py

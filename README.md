@@ -28,7 +28,8 @@ A project board, per-ticket reports and weekly metrics show what happened and wh
 | `templates/callers/` | The workflow files a project copies |
 | `templates/checks/` | Presets for the project's `scripts/checks.sh`: `node-vitest`, `nestjs-jest`, `python-pytest` |
 | `templates/factory.config.json` | Example settings, with every key |
-| `tests/` | Offline tests of the board rules and the config loader |
+| `templates/project/` | Example project rules for the agents |
+| `tests/` | Offline tests of the board rules, the config loader and the agent installer |
 
 ## How a project calls it
 
@@ -52,8 +53,8 @@ jobs:
 Keep `@v0` and `factory_ref` the same: the first picks the workflow, the second the scripts and
 agents it uses.
 
-The project keeps `CLAUDE.md`, `scripts/checks.sh`, `factory.config.json` and, for now, its own copy
-of `.claude/` ([why](docs/phase-1-notes.md#the-projects-claude-must-stay)).
+The project keeps `CLAUDE.md`, `scripts/checks.sh`, `factory.config.json` and, if it wants rules for
+one agent only, `.factory/agents/`. See [docs/agents.md](docs/agents.md).
 
 ### Setup
 

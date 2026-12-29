@@ -1,7 +1,7 @@
 # Stations 3 + 4: REVIEWERS and APPROVER
 # Runs on every push to a factory/* PR.
 #   job `tests`:  runs the PR's test suite with no secrets and a read-only token.
-#   job `review`: runs reviewer-code, reviewer-security and reviewer-tests one after
+#   job `review`: runs the code, security and tests reviewers one after
 #                 another, then the approver on their saved reports. The approver
 #                 returns a decision; this workflow applies it using the
 #                 project's autonomy setting (factory.config.json):
@@ -294,8 +294,12 @@ jobs:
                   else . end)')
 
           # The project's rules and .claude come from BASE, so a PR can't rewrite its reviewers.
-          # The factory's agents and guardrails are copied over them in a later step.
-          git restore --source="origin/$BASE" --worktree -- .claude CLAUDE.md
+          for FILE in .claude CLAUDE.md; do
+            rm -rf "$FILE"
+            if git cat-file -e "origin/$BASE:$FILE" 2>/dev/null; then
+              git restore --source="origin/$BASE" --worktree -- "$FILE"
+            fi
+          done
           # The settings come from the BASE branch too, so a PR can't weaken its own gate.
           # grep: 0 is a match, 1 is none. Anything else is a problem and must not count as "none".
           CODE=0
@@ -317,21 +321,7 @@ jobs:
           set -euo pipefail
           # Hidden from git status and from the agent's searches.
           echo '/.factory-engine/' >> .git/info/exclude
-          mkdir -p .claude/agents .claude/hooks
-          cp .factory-engine/factory/agents/*.md .claude/agents/
-          cp .factory-engine/factory/claude/settings.json .claude/settings.json
-          cp .factory-engine/factory/claude/hooks/*.sh .claude/hooks/
-          chmod +x .claude/hooks/*.sh
-          # On PR events claude-code-action puts back the project's own .claude from its base branch,
-          # over these copies. So the project's files must exist, and should be the same.
-          for FILE in settings.json agents/{approver,reviewer-code,reviewer-security,reviewer-tests}.md hooks/{guard-bash,guard-files}.sh; do
-            if ! git show "origin/$BASE:.claude/$FILE" > "$RUNNER_TEMP/project-file" 2>/dev/null; then
-              echo "::error::.claude/$FILE is missing on $BASE: the agents would run without it"
-              exit 1
-            fi
-            cmp -s "$RUNNER_TEMP/project-file" ".claude/$FILE" \
-              || echo "::warning::.claude/$FILE on $BASE differs from the factory's; this run uses the one on $BASE"
-          done
+          bash .factory-engine/factory/scripts/install_agents.sh "origin/$BASE"
 
       - name: Route reviewers
         id: route
@@ -438,7 +428,8 @@ jobs:
             Review .factory/diff.patch against the spec in .factory/task.md.
             Report your findings in the format your instructions give.
           claude_args: |
-            --agent reviewer-code
+            --agent factory-reviewer-code
+            --settings '{"disableAllHooks":false}'
             --model ${{ steps.route.outputs.model_code }}
             --max-turns 30
             --allowedTools "Read,Glob,Grep"
@@ -492,7 +483,8 @@ jobs:
             Review .factory/diff.patch against the spec in .factory/task.md.
             Report your findings in the format your instructions give.
           claude_args: |
-            --agent reviewer-security
+            --agent factory-reviewer-security
+            --settings '{"disableAllHooks":false}'
             --model ${{ steps.route.outputs.model_security }}
             --max-turns 30
             --allowedTools "Read,Glob,Grep"
@@ -551,7 +543,8 @@ jobs:
             The checks (lint, typecheck, tests, build) already ran; their output, including the test suite's, is in .factory/checks-results.txt (it replaces test-results.txt).
             Report your findings in the format your instructions give.
           claude_args: |
-            --agent reviewer-tests
+            --agent factory-reviewer-tests
+            --settings '{"disableAllHooks":false}'
             --model ${{ steps.route.outputs.model_tests }}
             --max-turns 30
             --allowedTools "Read,Glob,Grep"
@@ -605,7 +598,8 @@ jobs:
             Also read .factory/task.md, .factory/diff.patch and .factory/meta.md.
             Apply your decision rules and return the result by calling the StructuredOutput tool.
           claude_args: |
-            --agent approver
+            --agent factory-approver
+            --settings '{"disableAllHooks":false}'
             --model ${{ steps.route.outputs.model_approver }}
             --max-turns 20
             --allowedTools "Read,Glob,Grep,StructuredOutput"
@@ -718,7 +712,8 @@ jobs:
             Review .factory/diff.patch against the spec in .factory/task.md.
             Report your findings in the format your instructions give.
           claude_args: |
-            --agent reviewer-code
+            --agent factory-reviewer-code
+            --settings '{"disableAllHooks":false}'
             --model ${{ steps.upgrade.outputs.model_code }}
             --max-turns 30
             --allowedTools "Read,Glob,Grep"
@@ -767,7 +762,8 @@ jobs:
             Review .factory/diff.patch against the spec in .factory/task.md.
             Report your findings in the format your instructions give.
           claude_args: |
-            --agent reviewer-security
+            --agent factory-reviewer-security
+            --settings '{"disableAllHooks":false}'
             --model ${{ steps.upgrade.outputs.model_security }}
             --max-turns 30
             --allowedTools "Read,Glob,Grep"
@@ -821,7 +817,8 @@ jobs:
             The checks (lint, typecheck, tests, build) already ran; their output, including the test suite's, is in .factory/checks-results.txt (it replaces test-results.txt).
             Report your findings in the format your instructions give.
           claude_args: |
-            --agent reviewer-tests
+            --agent factory-reviewer-tests
+            --settings '{"disableAllHooks":false}'
             --model ${{ steps.upgrade.outputs.model_tests }}
             --max-turns 30
             --allowedTools "Read,Glob,Grep"
@@ -862,7 +859,8 @@ jobs:
             Also read .factory/task.md, .factory/diff.patch and .factory/meta.md.
             Apply your decision rules and return the result by calling the StructuredOutput tool.
           claude_args: |
-            --agent approver
+            --agent factory-approver
+            --settings '{"disableAllHooks":false}'
             --model ${{ steps.upgrade.outputs.approver_model }}
             --max-turns 20
             --allowedTools "Read,Glob,Grep,StructuredOutput"

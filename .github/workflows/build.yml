@@ -198,33 +198,16 @@ jobs:
             gh issue edit "$ISSUE" --remove-label "factory:ready" --add-label "factory:building" || true
           fi
 
-      # After the branch checkout. The commit step leaves these files out.
       - name: Install the factory's agents and guardrails
         if: steps.proof.outputs.ok == 'true'
         env:
-          MODE: ${{ steps.ctx.outputs.mode }}
           BASE: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           # Hidden from git status and from the agent's searches.
           echo '/.factory-engine/' >> .git/info/exclude
-          mkdir -p .claude/agents .claude/hooks
-          cp .factory-engine/factory/agents/*.md .claude/agents/
-          cp .factory-engine/factory/claude/settings.json .claude/settings.json
-          cp .factory-engine/factory/claude/hooks/*.sh .claude/hooks/
-          chmod +x .claude/hooks/*.sh
-          if [ "$MODE" = fix ]; then
-            # On PR events claude-code-action puts back the project's own .claude from its base branch,
-            # over these copies. So the project's files must exist, and should be the same.
-            for FILE in settings.json agents/builder.md hooks/{guard-bash,guard-files}.sh; do
-              if ! git show "origin/$BASE:.claude/$FILE" > "$RUNNER_TEMP/project-file" 2>/dev/null; then
-                echo "::error::.claude/$FILE is missing on $BASE: the agents would run without it"
-                exit 1
-              fi
-              cmp -s "$RUNNER_TEMP/project-file" ".claude/$FILE" \
-                || echo "::warning::.claude/$FILE on $BASE differs from the factory's; this run uses the one on $BASE"
-            done
-          fi
+          # The project's own rules come from its base branch, not from the branch being built.
+          bash .factory-engine/factory/scripts/install_agents.sh "origin/$BASE"
 
       # EDIT: install your project's dependencies so the agent can run tests.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -254,7 +237,8 @@ jobs:
             Before finishing, run bash scripts/checks.sh and fix any failures you caused.
           # EDIT: allow the commands your stack needs (pytest, ruff, go test, ...).
           claude_args: |
-            --agent builder
+            --agent factory-builder
+            --settings '{"disableAllHooks":false}'
             --max-turns 100
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm test:*),Bash(npm run lint:*),Bash(npm run build:*),Bash(npx tsc:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git rm:*),Bash(ls:*),Bash(bash scripts/checks.sh),Bash(npx vitest:*),StructuredOutput"
             --json-schema '{"type":"object","properties":{"status":{"type":"string","enum":["done","blocked"]},"pr_title":{"type":"string"},"summary":{"type":"string"},"checks_passed":{"type":"boolean"},"question":{"type":"string"}},"required":["status","summary"]}'
@@ -269,6 +253,7 @@ jobs:
           BRANCH: ${{ steps.ctx.outputs.branch }}
           PR: ${{ steps.ctx.outputs.pr }}
           BASE: ${{ github.event.repository.default_branch }}
+          CONFIG_BASE: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
           set -euo pipefail
@@ -301,7 +286,14 @@ jobs:
           git config user.email "${BOT_ID}+${BOT}@users.noreply.github.com"
 
           git add -A -- .
-          git reset -q -- .factory .factory-engine .claude/agents .claude/hooks .claude/settings.json
+          git reset -q -- .factory .factory-engine
+          if [ "$MODE" = fix ]; then
+            # On a PR, claude-code-action replaces these with the base branch's before the agent
+            # runs. Where they still are the base's, keep the PR's own version in the commit.
+            for FILE in .claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .husky; do
+              if git diff --cached --quiet "origin/$CONFIG_BASE" -- "$FILE"; then git reset -q -- "$FILE"; fi
+            done
+          fi
           if git diff --cached --quiet; then
             escalate "$(printf '### Factory builder produced no changes\n\n%s' "$SUMMARY")"
             exit 0

@@ -1,7 +1,7 @@
 # Phase 1 notes
 
 Phase 1 moved the factory from `task-manager-frontend` into reusable workflows. The scripts,
-agents, hooks, settings and routing are byte-for-byte copies. This page lists what could not stay
+agents, hooks, settings and routing were byte-for-byte copies then. This page lists what could not stay
 the same. Settings have since moved to `factory.config.json`: see
 [configuration.md](configuration.md) and [Settings](#settings) below.
 
@@ -22,20 +22,16 @@ None. The app tokens cover only the calling project, the same jobs use them as b
 records and the weekly metrics issue still fall back to `github.token`. The engine is checked out
 without the app token.
 
-### The project's .claude must stay
+### Agents and guardrails
 
-The workflows copy the agents, settings and hooks into `.claude/` before the agents run. But on
-pull request events, `claude-code-action` deletes `.claude/` and restores it from the project's
-base branch, after our copy. So:
+Solved: the project no longer needs a copy of the factory's `.claude/` files. The agents, deny rules
+and hooks are installed in the runner's user folder, where `claude-code-action` doesn't replace them,
+and every run uses this repo's version at `factory_ref`. See [agents.md](agents.md).
 
-| Run | Whose agents, settings and hooks |
-|---|---|
-| Intake, new builds | This repo's |
-| Fix rounds, all reviewers, approver | The project's, from its base branch |
-
-While both copies are the same, behaviour is unchanged. Review and fix rounds now fail if one of
-the needed files is missing from the project's base branch, and warn if one differs. A change to
-an agent here must also be made in the project until this is solved.
+- The agents are now named `factory-*` and are no longer written for one project. What was specific
+  to it belongs in its `CLAUDE.md` and `.factory/agents/`.
+- The checks that the project's `.claude/` matches the factory's are gone. The project may have no
+  `.claude/` at all.
 
 ### Settings
 
@@ -64,9 +60,10 @@ an agent here must also be made in the project until this is solved.
 - `factory.config.json` (or the older `.github/factory-sensitive-paths.txt`) and `scripts/checks.sh`
   come from the project's base branch on pull request events. On other events, the settings come
   from its default branch.
-- The builder's commit leaves out `.factory-engine`, `.claude/agents`, `.claude/hooks` and
-  `.claude/settings.json`. A builder change to those `.claude` files would have been committed
-  before, though the hooks already block such edits.
+- The builder's commit leaves out `.factory` and `.factory-engine`. In fix rounds it also keeps the
+  PR's own version of the files `claude-code-action` replaced with the base branch's (`.claude/`,
+  `CLAUDE.md`, `.mcp.json`, ...), unless the builder changed them. Otherwise a fix round would undo
+  the PR's changes to them.
 - Build used to read `record.sh` from GitHub after the builder had finished, because the builder
   runs code. It now deletes `.factory-engine` and checks it out again at that point.
 - `.factory-engine` is in the workspace while the agents run. It is hidden from git, but a tool
