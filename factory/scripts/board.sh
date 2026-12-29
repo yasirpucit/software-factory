@@ -77,6 +77,8 @@ main() {
   shift || true
   [[ "$issue" =~ ^[0-9]+$ ]] || { warn "no issue number, board not updated"; return; }
   local owner=${FACTORY_PROJECT_OWNER:-} number=${FACTORY_PROJECT_NUMBER:-}
+  # The project has no board: not a problem.
+  if [ -z "$owner" ] && [ -z "$number" ]; then echo "board: none set, nothing to update"; return; fi
   if [ -z "$owner" ] || ! [[ "$number" =~ ^[0-9]+$ ]] || [ -z "${GH_TOKEN:-}" ]; then
     warn "project owner, number or token not set, board not updated"
     return

@@ -33,18 +33,28 @@ jobs:
        startsWith(github.event.pull_request.head.ref, 'factory/')) ||
       (github.event_name == 'issue_comment' &&
        contains(github.event.issue.labels.*.name, 'factory') &&
-       (github.event.comment.user.login == vars.FACTORY_BOT_NAME ||
-        github.event.comment.user.login == format('{0}[bot]', vars.FACTORY_BOT_NAME) ||
-        format('{0}[bot]', github.event.comment.user.login) == vars.FACTORY_BOT_NAME))
+       github.event.comment.user.type == 'Bot')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     outputs:
       issue: ${{ steps.find.outputs.issue }}
+      bot: ${{ steps.find.outputs.bot }}
     steps:
+      # Only for the bot's name.
+      - name: Mint factory app token
+        id: app
+        if: vars.FACTORY_BOT_NAME == ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
       - name: Find the ticket's issue
         id: find
         env:
+          BOT: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
+          COMMENTER: ${{ github.event.comment.user.login }}
           EVENT: ${{ github.event_name }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           IS_PR_COMMENT: ${{ github.event.issue.pull_request && 'true' || 'false' }}
@@ -58,6 +68,12 @@ jobs:
             issue_comment) if [ "$IS_PR_COMMENT" = true ]; then N=$(closes "$ISSUE_BODY"); else N=$ISSUE_NUMBER; fi ;;
             *) N=$ISSUE_NUMBER ;;
           esac
+          # Of the comments, only the factory bot's own change the card. No issue: the board job is skipped.
+          if [ "$EVENT" = issue_comment ] && [ "${COMMENTER%"[bot]"}" != "${BOT%"[bot]"}" ]; then
+            echo "Comment by $COMMENTER, not by $BOT: nothing to do."
+            N=""
+          fi
+          echo "bot=$BOT" >> "$GITHUB_OUTPUT"
           echo "issue=$N" >> "$GITHUB_OUTPUT"
 
   board:
@@ -79,15 +95,29 @@ jobs:
           repository: yasirpucit/software-factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-engine
-          sparse-checkout: factory
+          sparse-checkout: |
+            factory
+            schema
           persist-credentials: false
+
+      - name: Load config
+        id: config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_AUTONOMY: ${{ vars.FACTORY_AUTONOMY }}
+          FACTORY_MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS }}
+          FACTORY_TIMEZONE: ${{ vars.FACTORY_TIMEZONE }}
+          FACTORY_HUMAN_REVIEWERS: ${{ vars.FACTORY_HUMAN_REVIEWERS }}
+          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
+          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+        run: python3 .factory-engine/factory/scripts/load_config.py
 
       - name: Work out the station
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ needs.resolve.outputs.issue }}
-          BOT: ${{ vars.FACTORY_BOT_NAME }}
+          BOT: ${{ needs.resolve.outputs.bot }}
           EVENT: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
         run: |
@@ -241,8 +271,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ needs.resolve.outputs.issue }}
         run: |
           mapfile -d '' ARGS < "$RUNNER_TEMP/board-args"

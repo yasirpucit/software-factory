@@ -2,8 +2,8 @@
 
 Phase 1 moved the factory from `task-manager-frontend` into reusable workflows. The scripts,
 agents, hooks, settings and routing are byte-for-byte copies. This page lists what could not stay
-the same. Nothing here has run on GitHub yet: it was checked with actionlint, `bash -n`, the
-board scenarios and local runs of the changed steps.
+the same. Settings have since moved to `factory.config.json`: see
+[configuration.md](configuration.md) and [Settings](#settings) below.
 
 ## Before the first run
 
@@ -37,11 +37,33 @@ While both copies are the same, behaviour is unchanged. Review and fix rounds no
 the needed files is missing from the project's base branch, and warn if one differs. A change to
 an agent here must also be made in the project until this is solved.
 
+### Settings
+
+- Each job that uses settings has a "Load config" step (`load_config.py`) right after the engine
+  checkout. Intake and build have it too, only to report a mistake before an agent runs. Stop and
+  follow-ups use no settings, so they don't have it.
+- Without `factory.config.json`, the repo variables and `.github/factory-sensitive-paths.txt` work
+  as before, with a deprecation notice. Three things are stricter:
+  - An invalid variable stops the run. Before, a wrong `FACTORY_AUTONOMY` counted as `suggest` and
+    a wrong time zone as UTC.
+  - `^\.github/`, `^factory\.config\.json$` and `^\.factory/` are always sensitive, also when the
+    project's list doesn't have them.
+  - Without any list, the defaults apply; before, only `^\.github/` did.
+- The failed-checks job now needs the engine and the settings before it can send a PR back. If they
+  can't be loaded, the run is reported as failed.
+- The bot's name comes from the app token (`<app slug>[bot]`), and `FACTORY_BOT_NAME` is an optional
+  override. Without it, the board workflow starts for a comment by any bot on a factory ticket, and
+  stops after its first job if it wasn't the factory's.
+- A project without a board is fine: the board steps say so and do nothing.
+
 ### Where files come from
 
-- Scripts and routing come from this repo at `factory_ref`, not the project's base branch.
-  Editing `.github/factory/` or `.github/factory-routing.json` in the project has no effect.
-- `.github/factory-sensitive-paths.txt` and `scripts/checks.sh` still come from the project's base.
+- Scripts and the default routing come from this repo at `factory_ref`, not the project's base
+  branch. Editing `.github/factory/` or `.github/factory-routing.json` in the project has no effect:
+  change the routing in `factory.config.json`.
+- `factory.config.json` (or the older `.github/factory-sensitive-paths.txt`) and `scripts/checks.sh`
+  come from the project's base branch on pull request events. On other events, the settings come
+  from its default branch.
 - The builder's commit leaves out `.factory-engine`, `.claude/agents`, `.claude/hooks` and
   `.claude/settings.json`. A builder change to those `.claude` files would have been committed
   before, though the hooks already block such edits.
@@ -59,9 +81,9 @@ an agent here must also be made in the project until this is solved.
 
 ## Choices that need no change in behaviour
 
-- **`vars`:** the workflows read the caller's variables through `vars`, not inputs. GitHub's docs
-  don't state outright that a called workflow sees the caller's variables. If it doesn't, the first
-  token step fails with "The 'client-id' input must be set"; they would then need to be inputs.
+- **`vars`:** the workflows read the caller's remaining variables through `vars`, not inputs.
+  GitHub's docs don't state outright that a called workflow sees the caller's variables. If it
+  doesn't, the first token step fails with "The 'client-id' input must be set"; they would then need to be inputs.
 - **`stop.yml`** accepts `factory_ref` but doesn't check out the engine, because it uses no file from it.
 - `if:` conditions and concurrency groups stay in the called workflows. The callers have neither:
   the same group in both would make a run cancel itself.

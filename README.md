@@ -24,9 +24,11 @@ A project board, per-ticket reports and weekly metrics show what happened and wh
 | `factory/agents/` | The agents' instructions |
 | `factory/claude/` | Claude Code settings and guardrail hooks |
 | `factory/routing.json` | Which reviewers and models run at each risk level |
+| `factory/defaults.json`, `schema/` | The default settings, and the schema of `factory.config.json` |
 | `templates/callers/` | The workflow files a project copies |
 | `templates/checks/` | Presets for the project's `scripts/checks.sh`: `node-vitest`, `nestjs-jest`, `python-pytest` |
-| `tests/` | Offline tests of the board rules |
+| `templates/factory.config.json` | Example settings, with every key |
+| `tests/` | Offline tests of the board rules and the config loader |
 
 ## How a project calls it
 
@@ -50,8 +52,8 @@ jobs:
 Keep `@v0` and `factory_ref` the same: the first picks the workflow, the second the scripts and
 agents it uses.
 
-The project keeps `CLAUDE.md`, `scripts/checks.sh`, `.github/factory-sensitive-paths.txt` and, for
-now, its own copy of `.claude/` ([why](docs/phase-1-notes.md#the-projects-claude-must-stay)).
+The project keeps `CLAUDE.md`, `scripts/checks.sh`, `factory.config.json` and, for now, its own copy
+of `.claude/` ([why](docs/phase-1-notes.md#the-projects-claude-must-stay)).
 
 ### Setup
 
@@ -61,9 +63,11 @@ now, its own copy of `.claude/` ([why](docs/phase-1-notes.md#the-projects-claude
   workflows read it without the app.
 - **Secrets** (in the project): `CLAUDE_CODE_OAUTH_TOKEN`, `FACTORY_APP_PRIVATE_KEY`,
   `FACTORY_PROJECT_TOKEN`.
-- **Variables** (in the project): `FACTORY_APP_CLIENT_ID`, `FACTORY_BOT_NAME`,
-  `FACTORY_PROJECT_OWNER`, `FACTORY_PROJECT_NUMBER`; optional `FACTORY_AUTONOMY`,
-  `FACTORY_MAX_ROUNDS`, `FACTORY_HUMAN_REVIEWERS`, `FACTORY_TIMEZONE`.
+- **Variable** (in the project): `FACTORY_APP_CLIENT_ID`; optional `FACTORY_BOT_NAME`, to override
+  the bot name taken from the app.
+- **Settings:** `factory.config.json` in the project's root: autonomy, rounds, time zone, reviewers,
+  board, sensitive paths and routing. See [docs/configuration.md](docs/configuration.md). The older
+  `FACTORY_*` variables still work but are deprecated.
 
 ## Releasing
 

@@ -4,11 +4,11 @@
 #   job `review`: runs reviewer-code, reviewer-security and reviewer-tests one after
 #                 another, then the approver on their saved reports. The approver
 #                 returns a decision; this workflow applies it using the
-#                 repository's autonomy setting:
-#   vars.FACTORY_AUTONOMY = suggest      -> never auto-merge, always ask a human
-#                           auto-low     -> auto-merge approved low-risk PRs
-#                           auto-medium  -> auto-merge approved low and medium-risk PRs
-# Changes to paths in the project's .github/factory-sensitive-paths.txt always go to a human.
+#                 project's autonomy setting (factory.config.json):
+#   suggest      -> never auto-merge, always ask a human
+#   auto-low     -> auto-merge approved low-risk PRs
+#   auto-medium  -> auto-merge approved low and medium-risk PRs
+# Changes to the project's sensitive paths always go to a human.
 # If the approver rates the risk higher than the one the reviewers were routed for, the
 # reviewers that risk needs and that did not run get a second pass, then the approver is
 # asked again (once per run, same review round).
@@ -99,6 +99,15 @@ jobs:
       contents: read
       pull-requests: read
     steps:
+      # Only for the bot's name.
+      - name: Mint factory app token
+        id: app
+        if: vars.FACTORY_BOT_NAME == ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
       - name: Check out the factory engine
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,20 +115,34 @@ jobs:
           repository: yasirpucit/software-factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-engine
-          sparse-checkout: factory
+          sparse-checkout: |
+            factory
+            schema
           persist-credentials: false
+
+      - name: Load config
+        id: config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_AUTONOMY: ${{ vars.FACTORY_AUTONOMY }}
+          FACTORY_MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS }}
+          FACTORY_TIMEZONE: ${{ vars.FACTORY_TIMEZONE }}
+          FACTORY_HUMAN_REVIEWERS: ${{ vars.FACTORY_HUMAN_REVIEWERS }}
+          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
+          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+        run: python3 .factory-engine/factory/scripts/load_config.py
 
       - name: "Board: checks"
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
           READ_TOKEN: ${{ github.token }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           PR: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
           EVENT_AT: ${{ github.event.pull_request.updated_at }}
-          BOT: ${{ vars.FACTORY_BOT_NAME }}
+          BOT: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
         run: |
           ISSUE=$( { grep -oE 'Closes #[0-9]+' <<<"$PR_BODY" || true; } | head -1 | tr -dc '0-9')
           # The round, counted as in the review job: the bot's review comments so far, plus one.
@@ -189,9 +212,6 @@ jobs:
     env:
       PR: ${{ github.event.pull_request.number }}
       BASE: ${{ github.event.pull_request.base.ref }}
-      MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS || '3' }}
-      AUTONOMY: ${{ vars.FACTORY_AUTONOMY || 'suggest' }}
-      HUMANS: ${{ vars.FACTORY_HUMAN_REVIEWERS }}
     steps:
       - name: Mint factory app token
         id: app
@@ -212,14 +232,30 @@ jobs:
           repository: yasirpucit/software-factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-engine
-          sparse-checkout: factory
+          sparse-checkout: |
+            factory
+            schema
           persist-credentials: false
+
+      - name: Load config
+        id: config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_AUTONOMY: ${{ vars.FACTORY_AUTONOMY }}
+          FACTORY_MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS }}
+          FACTORY_TIMEZONE: ${{ vars.FACTORY_TIMEZONE }}
+          FACTORY_HUMAN_REVIEWERS: ${{ vars.FACTORY_HUMAN_REVIEWERS }}
+          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
+          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+        run: python3 .factory-engine/factory/scripts/load_config.py
 
       - name: Gather diff, spec and metadata
         id: meta
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          BOT: ${{ vars.FACTORY_BOT_NAME }}
+          BOT: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
+          MAX_ROUNDS: ${{ steps.config.outputs.max_rounds }}
+          SENSITIVE_PATHS: ${{ steps.config.outputs.sensitive_paths_file }}
         run: |
           set -euo pipefail
           mkdir -p .factory
@@ -257,15 +293,18 @@ jobs:
                   elif ($c.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")) and ($c.body | startswith("/factory fix")) then 0
                   else . end)')
 
-          # Policy files come from the BASE branch, so a PR can't weaken its own gate.
-          git show "origin/$BASE:.github/factory-sensitive-paths.txt" > .factory/sensitive.txt 2>/dev/null || echo '^\.github/' > .factory/sensitive.txt
-          # The project's rules and .claude also come from BASE, so a PR can't rewrite its reviewers.
+          # The project's rules and .claude come from BASE, so a PR can't rewrite its reviewers.
           # The factory's agents and guardrails are copied over them in a later step.
           git restore --source="origin/$BASE" --worktree -- .claude CLAUDE.md
-          SENSITIVE=false
-          if grep -vE '^[[:space:]]*(#|$)' .factory/sensitive.txt | grep -Ef - .factory/files.txt >/dev/null; then
-            SENSITIVE=true
-          fi
+          # The settings come from the BASE branch too, so a PR can't weaken its own gate.
+          # grep: 0 is a match, 1 is none. Anything else is a problem and must not count as "none".
+          CODE=0
+          grep -Ef "$SENSITIVE_PATHS" .factory/files.txt >/dev/null || CODE=$?
+          case "$CODE" in
+            0) SENSITIVE=true ;;
+            1) SENSITIVE=false ;;
+            *) echo "::error::could not check the sensitive paths"; exit 1 ;;
+          esac
 
           { echo "Review round: $ROUND"; echo "AI fix rounds: $AI_ROUNDS of $MAX_ROUNDS"; echo "Changed lines: $LINES"; echo "Sensitive paths touched: $SENSITIVE"; echo; echo "Changed files:"; cat .factory/files.txt; } > .factory/meta.md
           echo "issue=$ISSUE" >> "$GITHUB_OUTPUT"
@@ -300,11 +339,9 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           ISSUE: ${{ steps.meta.outputs.issue }}
           SENSITIVE: ${{ steps.meta.outputs.sensitive }}
+          ROUTING: ${{ steps.config.outputs.routing_file }}
         run: |
           set -euo pipefail
-          # The routing table comes from the factory engine. If it is missing there, run everything.
-          cp .factory-engine/factory/routing.json .factory/routing.json 2>/dev/null \
-            || echo '{"high":{"reviewers":{"code":"sonnet","tests":"sonnet","security":"sonnet"},"approver":"opus"}}' > .factory/routing.json
           LABELS=$(gh issue view "$ISSUE" --json labels --jq '.labels[].name')
 
           # Re-running intake can leave several risk labels, so the highest wins. None means high.
@@ -319,7 +356,7 @@ jobs:
             | ($t[$risk] // $t.high) as $row
             | reduce ($surfaces | split("\n")[]) as $s ($row.reviewers; . + ($t.surfaces[$s] // {}))
             | if $sensitive == "true" then . + ($t.sensitive_paths_add // {}) else . end
-            | {reviewers: ., approver: $row.approver}' .factory/routing.json)
+            | {reviewers: ., approver: $row.approver}' "$ROUTING")
 
           SUMMARY=$(jq -r --arg risk "$RISK" '
             .reviewers as $r
@@ -374,8 +411,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: bash "$RUNNER_TEMP/board.sh" "$ISSUE" --mark "Checks=✅"
 
@@ -384,8 +421,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: bash "$RUNNER_TEMP/board.sh" "$ISSUE" --status Reviewing --mark "Code=⏳"
 
@@ -396,7 +433,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
-          allowed_bots: ${{ vars.FACTORY_BOT_NAME }}
+          allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
           prompt: |
             Review .factory/diff.patch against the spec in .factory/task.md.
             Report your findings in the format your instructions give.
@@ -425,8 +462,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: |
           VERDICT=$( { grep -oE 'VERDICT: (pass|fail)' .factory/findings-code.md || true; } | tail -1)
@@ -438,8 +475,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: bash "$RUNNER_TEMP/board.sh" "$ISSUE" --status Reviewing --mark "Security=⏳"
 
@@ -450,7 +487,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
-          allowed_bots: ${{ vars.FACTORY_BOT_NAME }}
+          allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
           prompt: |
             Review .factory/diff.patch against the spec in .factory/task.md.
             Report your findings in the format your instructions give.
@@ -479,8 +516,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: |
           # "SECURITY: escalate" counts as a fail.
@@ -496,8 +533,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: bash "$RUNNER_TEMP/board.sh" "$ISSUE" --status Reviewing --mark "Tests=⏳"
 
@@ -508,7 +545,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
-          allowed_bots: ${{ vars.FACTORY_BOT_NAME }}
+          allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
           prompt: |
             Review .factory/diff.patch against the spec in .factory/task.md.
             The checks (lint, typecheck, tests, build) already ran; their output, including the test suite's, is in .factory/checks-results.txt (it replaces test-results.txt).
@@ -538,8 +575,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: |
           VERDICT=$( { grep -oE 'TESTS: (pass|fail)' .factory/findings-tests.md || true; } | tail -1)
@@ -550,8 +587,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: bash "$RUNNER_TEMP/board.sh" "$ISSUE" --status Reviewing --mark "Approver=⏳"
 
@@ -561,7 +598,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
-          allowed_bots: ${{ vars.FACTORY_BOT_NAME }}
+          allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
           prompt: |
             The reviewers have finished. Their reports are in .factory/findings-code.md,
             .factory/findings-security.md and .factory/findings-tests.md.
@@ -585,6 +622,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           ISSUE: ${{ steps.meta.outputs.issue }}
           SENSITIVE: ${{ steps.meta.outputs.sensitive }}
+          ROUTING: ${{ steps.config.outputs.routing_file }}
           ROUTED_RISK: ${{ steps.route.outputs.risk }}
           RAN_CODE: ${{ steps.route.outputs.run_code }}
           RAN_TESTS: ${{ steps.route.outputs.run_tests }}
@@ -610,7 +648,7 @@ jobs:
             | ($t[$risk] // $t.high) as $row
             | reduce ($surfaces | split("\n")[]) as $s ($row.reviewers; . + ($t.surfaces[$s] // {}))
             | if $sensitive == "true" then . + ($t.sensitive_paths_add // {}) else . end
-            | {reviewers: ., approver: $row.approver}' .factory/routing.json)
+            | {reviewers: ., approver: $row.approver}' "$ROUTING")
 
           ran() { case "$1" in code) echo "$RAN_CODE" ;; tests) echo "$RAN_TESTS" ;; security) echo "$RAN_SECURITY" ;; esac; }
           MISSING=""
@@ -663,8 +701,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: bash "$RUNNER_TEMP/board.sh" "$ISSUE" --status Reviewing --mark "Code=⏳"
 
@@ -675,7 +713,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
-          allowed_bots: ${{ vars.FACTORY_BOT_NAME }}
+          allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
           prompt: |
             Review .factory/diff.patch against the spec in .factory/task.md.
             Report your findings in the format your instructions give.
@@ -699,8 +737,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: |
           VERDICT=$( { grep -oE 'VERDICT: (pass|fail)' .factory/findings-code.md || true; } | tail -1)
@@ -712,8 +750,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: bash "$RUNNER_TEMP/board.sh" "$ISSUE" --status Reviewing --mark "Security=⏳"
 
@@ -724,7 +762,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
-          allowed_bots: ${{ vars.FACTORY_BOT_NAME }}
+          allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
           prompt: |
             Review .factory/diff.patch against the spec in .factory/task.md.
             Report your findings in the format your instructions give.
@@ -748,8 +786,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: |
           # "SECURITY: escalate" counts as a fail.
@@ -765,8 +803,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: bash "$RUNNER_TEMP/board.sh" "$ISSUE" --status Reviewing --mark "Tests=⏳"
 
@@ -777,7 +815,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
-          allowed_bots: ${{ vars.FACTORY_BOT_NAME }}
+          allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
           prompt: |
             Review .factory/diff.patch against the spec in .factory/task.md.
             The checks (lint, typecheck, tests, build) already ran; their output, including the test suite's, is in .factory/checks-results.txt (it replaces test-results.txt).
@@ -802,8 +840,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
         run: |
           VERDICT=$( { grep -oE 'TESTS: (pass|fail)' .factory/findings-tests.md || true; } | tail -1)
@@ -817,7 +855,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
-          allowed_bots: ${{ vars.FACTORY_BOT_NAME }}
+          allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
           prompt: |
             The reviewers have finished. Their reports are in .factory/findings-code.md,
             .factory/findings-security.md and .factory/findings-tests.md.
@@ -845,6 +883,9 @@ jobs:
           AI_ROUNDS: ${{ steps.meta.outputs.ai_rounds }}
           SENSITIVE: ${{ steps.meta.outputs.sensitive }}
           ROUTE: ${{ steps.route.outputs.summary }}
+          MAX_ROUNDS: ${{ steps.config.outputs.max_rounds }}
+          AUTONOMY: ${{ steps.config.outputs.autonomy }}
+          HUMANS: ${{ steps.config.outputs.human_reviewers }}
         run: |
           set -euo pipefail
           # After a risk upgrade the second approver decides. Never fall back to the first
@@ -912,8 +953,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           ISSUE: ${{ steps.meta.outputs.issue }}
           ROUND: ${{ steps.meta.outputs.round }}
           ACTION: ${{ steps.gate.outputs.action }}
@@ -1030,6 +1071,29 @@ jobs:
           client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+      - name: Check out the factory engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yasirpucit/software-factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-engine
+          sparse-checkout: |
+            factory
+            schema
+          persist-credentials: false
+
+      - name: Load config
+        id: config
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          FACTORY_AUTONOMY: ${{ vars.FACTORY_AUTONOMY }}
+          FACTORY_MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS }}
+          FACTORY_TIMEZONE: ${{ vars.FACTORY_TIMEZONE }}
+          FACTORY_HUMAN_REVIEWERS: ${{ vars.FACTORY_HUMAN_REVIEWERS }}
+          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
+          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+        run: python3 .factory-engine/factory/scripts/load_config.py
+
       - name: Get check results
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1041,8 +1105,8 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS || '3' }}
-          BOT: ${{ vars.FACTORY_BOT_NAME }}
+          MAX_ROUNDS: ${{ steps.config.outputs.max_rounds }}
+          BOT: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
         run: |
           set -euo pipefail
           ROUND=$(( $(gh pr view "$PR" --json comments \
@@ -1082,26 +1146,15 @@ jobs:
             gh pr edit "$PR" --add-label "factory:needs-human" || true
           fi
 
-      - name: Check out the factory engine
-        if: always()
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: yasirpucit/software-factory
-          ref: ${{ inputs.factory_ref }}
-          path: .factory-engine
-          sparse-checkout: factory
-          persist-credentials: false
-
       - name: "Board: checks failed"
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
-          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
-          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+          FACTORY_PROJECT_OWNER: ${{ steps.config.outputs.board_owner }}
+          FACTORY_PROJECT_NUMBER: ${{ steps.config.outputs.board_number }}
           PR_BODY: ${{ github.event.pull_request.body }}
           AI_ROUNDS: ${{ steps.sendback.outputs.ai_rounds }}
-          MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS || '3' }}
+          MAX_ROUNDS: ${{ steps.config.outputs.max_rounds }}
         run: |
           ISSUE=$( { grep -oE 'Closes #[0-9]+' <<<"$PR_BODY" || true; } | head -1 | tr -dc '0-9')
           LINE=$( { grep -m1 -iE 'error|fail|✗|×' checks-results.txt || true; } | sed 's/^[[:space:]]*//')

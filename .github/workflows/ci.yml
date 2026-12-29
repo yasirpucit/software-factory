@@ -50,3 +50,6 @@ jobs:
 
       - name: Run the board station scenarios
         run: '"$RUNNER_TEMP/venv/bin/python" tests/test_board_station.py .'
+
+      - name: Test the config loader
+        run: python3 tests/test_load_config.py

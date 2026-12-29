@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/yasirpucit/software-factory/main/schema/factory.config.schema.json",
+  "title": "factory.config.json",
+  "description": "A project's settings for the software factory. Every key is optional; a missing key uses its default.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The address of this schema, so editors can check the file. The factory ignores it."
+    },
+    "autonomy": {
+      "type": "string",
+      "enum": [
+        "suggest",
+        "auto-low",
+        "auto-medium"
+      ],
+      "default": "suggest",
+      "description": "What the factory may merge by itself. suggest: nothing, a human always merges. auto-low: approved low-risk PRs. auto-medium: approved low and medium-risk PRs. PRs that touch sensitive paths always wait for a human."
+    },
+    "max_rounds": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 3,
+      "description": "How many times in a row the factory may send a PR back to the builder by itself before it asks a human. 0: always ask a human."
+    },
+    "timezone": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_+/-]+$",
+      "default": "UTC",
+      "description": "The IANA time zone of the reports and of the metrics week, such as Europe/Berlin."
+    },
+    "human_reviewers": {
+      "type": "array",
+      "default": [],
+      "description": "Who is asked for a review when a PR waits for a human.",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(/[A-Za-z0-9._-]+)?$",
+        "description": "A GitHub login, or a team as org/team, without @."
+      }
+    },
+    "board": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "default": null,
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "number"
+      ],
+      "description": "The GitHub project board that shows the tickets. null: no board.",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "The user or organization that owns the project."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The number in the project's address: .../projects/<number>."
+        }
+      }
+    },
+    "sensitive_paths": {
+      "type": "array",
+      "default": [
+        "^\\.github/",
+        "^\\.claude/",
+        "^CLAUDE\\.md$",
+        "(^|/)migrations?/",
+        "(^|/)prisma/schema\\.prisma$",
+        "(^|/)auth/",
+        "(^|/)payments?/",
+        "(^|/)infra/",
+        "(^|/)terraform/",
+        "Dockerfile",
+        "docker-compose",
+        "\\.env",
+        "package\\.json$",
+        "requirements\\.txt$",
+        "^scripts/checks\\.sh$",
+        "^eslint\\.config\\.js$",
+        "^tsconfig.*\\.json$",
+        "^vitest\\.config\\.ts$",
+        "^vite\\.config\\.ts$",
+        "^package-lock\\.json$",
+        "^\\.github/factory-routing\\.json$",
+        "^playwright\\.config\\.ts$",
+        "^factory\\.config\\.json$",
+        "^\\.factory/"
+      ],
+      "description": "Extended regular expressions (grep -E), matched against the paths a PR changes. If one matches, the PR always waits for a human. Your list replaces the default list, but ^\\.github/, ^factory\\.config\\.json$ and ^\\.factory/ are always included.",
+      "items": {
+        "type": "string",
+        "pattern": "^(?!\\s*(#|$))[^\\r\\n]+$",
+        "description": "One extended regular expression: not empty, on one line, not starting with #."
+      }
+    },
+    "routing": {
+      "type": "object",
+      "default": {
+        "low": {
+          "reviewers": {
+            "code": "sonnet"
+          },
+          "approver": "sonnet"
+        },
+        "medium": {
+          "reviewers": {
+            "code": "sonnet",
+            "tests": "sonnet"
+          },
+          "approver": "sonnet"
+        },
+        "high": {
+          "reviewers": {
+            "code": "sonnet",
+            "tests": "sonnet",
+            "security": "sonnet"
+          },
+          "approver": "opus"
+        },
+        "surfaces": {
+          "security": {
+            "security": "sonnet"
+          },
+          "ui": {}
+        },
+        "sensitive_paths_add": {
+          "security": "sonnet"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Which reviewers and models run. Merged key by key over the default, so only the differences are needed.",
+      "properties": {
+        "low": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {
+            "reviewers": {
+              "code": "sonnet"
+            },
+            "approver": "sonnet"
+          },
+          "description": "Who reviews a ticket rated low risk.",
+          "properties": {
+            "reviewers": {
+              "$ref": "#/$defs/reviewers",
+              "description": "The reviewers that run, each with its model. null turns a default reviewer off."
+            },
+            "approver": {
+              "$ref": "#/$defs/model",
+              "description": "The approver's model: an alias such as sonnet or opus, or a full model ID."
+            }
+          }
+        },
+        "medium": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {
+            "reviewers": {
+              "code": "sonnet",
+              "tests": "sonnet"
+            },
+            "approver": "sonnet"
+          },
+          "description": "Who reviews a ticket rated medium risk.",
+          "properties": {
+            "reviewers": {
+              "$ref": "#/$defs/reviewers",
+              "description": "The reviewers that run, each with its model. null turns a default reviewer off."
+            },
+            "approver": {
+              "$ref": "#/$defs/model",
+              "description": "The approver's model: an alias such as sonnet or opus, or a full model ID."
+            }
+          }
+        },
+        "high": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {
+            "reviewers": {
+              "code": "sonnet",
+              "tests": "sonnet",
+              "security": "sonnet"
+            },
+            "approver": "opus"
+          },
+          "description": "Who reviews a ticket rated high risk.",
+          "properties": {
+            "reviewers": {
+              "$ref": "#/$defs/reviewers",
+              "description": "The reviewers that run, each with its model. null turns a default reviewer off."
+            },
+            "approver": {
+              "$ref": "#/$defs/model",
+              "description": "The approver's model: an alias such as sonnet or opus, or a full model ID."
+            }
+          }
+        },
+        "surfaces": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {
+            "security": {
+              "security": "sonnet"
+            },
+            "ui": {}
+          },
+          "description": "Reviewers added when intake says the ticket touches a surface.",
+          "properties": {
+            "security": {
+              "$ref": "#/$defs/reviewers",
+              "description": "Added for security tickets: login, permissions, secrets, personal data.",
+              "default": {
+                "security": "sonnet"
+              }
+            },
+            "ui": {
+              "$ref": "#/$defs/reviewers",
+              "description": "Added for tickets that change the user interface.",
+              "default": {}
+            }
+          }
+        },
+        "sensitive_paths_add": {
+          "$ref": "#/$defs/reviewers",
+          "description": "Reviewers added when the PR changes a sensitive path.",
+          "default": {
+            "security": "sonnet"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "model": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]*$",
+      "description": "A model alias such as sonnet or opus, or a full model ID."
+    },
+    "reviewer": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]*$",
+      "description": "A model alias such as sonnet or opus, or a full model ID; null turns the reviewer off."
+    },
+    "reviewers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/reviewer",
+          "description": "The code reviewer's model, or null for no code review."
+        },
+        "tests": {
+          "$ref": "#/$defs/reviewer",
+          "description": "The tests reviewer's model, or null for no tests review."
+        },
+        "security": {
+          "$ref": "#/$defs/reviewer",
+          "description": "The security reviewer's model, or null for no security review."
+        }
+      }
+    }
+  }
+}

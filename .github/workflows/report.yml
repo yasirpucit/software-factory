@@ -54,8 +54,22 @@ jobs:
           repository: yasirpucit/software-factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-engine
-          sparse-checkout: factory
+          sparse-checkout: |
+            factory
+            schema
           persist-credentials: false
+
+      - name: Load config
+        id: config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_AUTONOMY: ${{ vars.FACTORY_AUTONOMY }}
+          FACTORY_MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS }}
+          FACTORY_TIMEZONE: ${{ vars.FACTORY_TIMEZONE }}
+          FACTORY_HUMAN_REVIEWERS: ${{ vars.FACTORY_HUMAN_REVIEWERS }}
+          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
+          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+        run: python3 .factory-engine/factory/scripts/load_config.py
 
       - name: Check out factory-reports
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,7 +123,7 @@ jobs:
       - name: Build the reports
         env:
           TARGET: ${{ steps.facts.outputs.target }}
-          FACTORY_TIMEZONE: ${{ vars.FACTORY_TIMEZONE || 'UTC' }}
+          FACTORY_TIMEZONE: ${{ steps.config.outputs.timezone }}
         run: python3 .factory-engine/factory/scripts/build_report.py reports "$TARGET" --facts "$RUNNER_TEMP/facts.json"
 
       - name: Commit and push the reports

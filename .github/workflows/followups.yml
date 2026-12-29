@@ -39,7 +39,7 @@ jobs:
       - name: Create follow-up issues
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          BOT: ${{ vars.FACTORY_BOT_NAME }}
+          BOT: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
         run: |
           set -euo pipefail
           # The `if` above saw the labels as they were when the comment was posted.

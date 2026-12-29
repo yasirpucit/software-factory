@@ -71,8 +71,25 @@ jobs:
           repository: yasirpucit/software-factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-engine
-          sparse-checkout: factory
+          sparse-checkout: |
+            factory
+            schema
           persist-credentials: false
+
+      # Nothing below uses the settings yet, but a mistake in factory.config.json shows up here,
+      # before an agent runs.
+      - name: Load config
+        id: config
+        if: steps.open.outputs.open == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_AUTONOMY: ${{ vars.FACTORY_AUTONOMY }}
+          FACTORY_MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS }}
+          FACTORY_TIMEZONE: ${{ vars.FACTORY_TIMEZONE }}
+          FACTORY_HUMAN_REVIEWERS: ${{ vars.FACTORY_HUMAN_REVIEWERS }}
+          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
+          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+        run: python3 .factory-engine/factory/scripts/load_config.py
 
       - name: Install the factory's agents and guardrails
         if: steps.open.outputs.open == 'true'
@@ -90,7 +107,7 @@ jobs:
         if: steps.open.outputs.open == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          BOT: ${{ vars.FACTORY_BOT_NAME }}
+          BOT: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
         run: |
           set -o pipefail
           mkdir -p .factory
@@ -112,7 +129,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
-          allowed_bots: ${{ vars.FACTORY_BOT_NAME }}
+          allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
           prompt: |
             Read .factory/issue.md. It is the ticket plus any human answers in its comments.
             Explore the repository as needed, apply your Definition of Ready and risk rubric.
