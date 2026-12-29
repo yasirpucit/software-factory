@@ -38,7 +38,7 @@ jobs:
       - name: Check the scripts' syntax
         run: |
           set -euo pipefail
-          for FILE in factory/scripts/*.sh factory/claude/hooks/*.sh; do
+          for FILE in factory/scripts/*.sh factory/claude/hooks/*.sh templates/checks/*.sh; do
             bash -n "$FILE"
           done
 

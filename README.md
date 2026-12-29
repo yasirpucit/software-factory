@@ -19,12 +19,13 @@ A project board, per-ticket reports and weekly metrics show what happened and wh
 
 | Path | What |
 |---|---|
-| `.github/workflows/` | The reusable workflows: `intake`, `build`, `review`, `board`, `stop`, `followups`, `report`, `metrics` (and `ci`, for this repo) |
+| `.github/workflows/` | The reusable workflows: `intake`, `build`, `review`, `board`, `stop`, `followups`, `report`, `metrics` (and `ci` and `release`, for this repo) |
 | `factory/scripts/` | Board, record, report and metrics scripts |
 | `factory/agents/` | The agents' instructions |
 | `factory/claude/` | Claude Code settings and guardrail hooks |
 | `factory/routing.json` | Which reviewers and models run at each risk level |
 | `templates/callers/` | The workflow files a project copies |
+| `templates/checks/` | Presets for the project's `scripts/checks.sh`: `node-vitest`, `nestjs-jest`, `python-pytest` |
 | `tests/` | Offline tests of the board rules |
 
 ## How a project calls it
@@ -63,6 +64,15 @@ now, its own copy of `.claude/` ([why](docs/phase-1-notes.md#the-projects-claude
 - **Variables** (in the project): `FACTORY_APP_CLIENT_ID`, `FACTORY_BOT_NAME`,
   `FACTORY_PROJECT_OWNER`, `FACTORY_PROJECT_NUMBER`; optional `FACTORY_AUTONOMY`,
   `FACTORY_MAX_ROUNDS`, `FACTORY_HUMAN_REVIEWERS`, `FACTORY_TIMEZONE`.
+
+## Releasing
+
+Publish a normal release (not a prerelease) with a `vX.Y.Z` tag. The `release` workflow then moves
+the major tag `vX` to the same commit, creating it if needed, so projects calling `@vX` get the new
+version on their next run. No separate `v0` release is needed any more.
+
+Prereleases and other tags move nothing. The major tag follows the release published last, so
+publishing an older version (`v0.1.9` after `v0.2.0`) moves it back.
 
 ## License
 

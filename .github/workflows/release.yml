@@ -1,0 +1,38 @@
+# Publishing release vX.Y.Z moves the major tag vX to the same commit, so projects that
+# call the workflows at @vX get the new version. Prereleases and other tags are ignored.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  major-tag:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Move the major tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$TAG is not a vX.Y.Z tag, nothing to move."
+            exit 0
+          fi
+          MAJOR="${TAG%%.*}"
+          # On release events GITHUB_SHA is the commit the release's tag points to.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$MAJOR" --silent; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$MAJOR" \
+              -f sha="$GITHUB_SHA" -F force=true --silent
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$MAJOR" -f sha="$GITHUB_SHA" --silent
+          fi
+          echo "$MAJOR now points to $TAG ($GITHUB_SHA)."
