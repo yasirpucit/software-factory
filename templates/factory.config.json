@@ -15,6 +15,7 @@
     "^\\.github/",
     "^\\.claude/",
     "^CLAUDE\\.md$",
+    "^scripts/checks\\.sh$",
     "(^|/)migrations?/",
     "(^|/)prisma/schema\\.prisma$",
     "(^|/)auth/",
@@ -25,18 +26,37 @@
     "docker-compose",
     "\\.env",
     "package\\.json$",
+    "(^|/)(package-lock|npm-shrinkwrap)\\.json$",
+    "(^|/)pnpm-lock\\.yaml$",
+    "(^|/)yarn\\.lock$",
+    "(^|/)bun\\.lockb?$",
     "requirements\\.txt$",
-    "^scripts/checks\\.sh$",
-    "^eslint\\.config\\.js$",
-    "^tsconfig.*\\.json$",
-    "^vitest\\.config\\.ts$",
-    "^vite\\.config\\.ts$",
-    "^package-lock\\.json$",
+    "(^|/)pyproject\\.toml$",
+    "(^|/)(poetry|uv)\\.lock$",
+    "(^|/)Pipfile(\\.lock)?$",
+    "(^|/)go\\.(mod|sum)$",
+    "(^|/)Cargo\\.(toml|lock)$",
+    "(^|/)pom\\.xml$",
+    "(^|/)(build|settings)\\.gradle(\\.kts)?$",
+    "(^|/)gradle\\.lockfile$",
+    "(^|/)gradle/wrapper/",
+    "(^|/)(gradlew|mvnw)(\\.bat|\\.cmd)?$",
     "^\\.github/factory-routing\\.json$",
-    "^playwright\\.config\\.ts$",
     "^factory\\.config\\.json$",
     "^\\.factory/"
   ],
+  "sensitive_paths_add": [
+    "^vite\\.config\\.ts$",
+    "^tsconfig.*\\.json$"
+  ],
+  "stack": {
+    "toolchain": "node",
+    "version": "22.22.3",
+    "install": "npm ci",
+    "commands": [
+      "npx playwright test:*"
+    ]
+  },
   "routing": {
     "low": {
       "reviewers": {

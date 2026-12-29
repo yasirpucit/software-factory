@@ -36,7 +36,7 @@ and every run uses this repo's version at `factory_ref`. See [agents.md](agents.
 ### Settings
 
 - Each job that uses settings has a "Load config" step (`load_config.py`) right after the engine
-  checkout. Intake and build have it too, only to report a mistake before an agent runs. Stop and
+  checkout. Intake has it too, only to report a mistake before an agent runs. Stop and
   follow-ups use no settings, so they don't have it.
 - Without `factory.config.json`, the repo variables and `.github/factory-sensitive-paths.txt` work
   as before, with a deprecation notice. Three things are stricter:
@@ -51,6 +51,18 @@ and every run uses this repo's version at `factory_ref`. See [agents.md](agents.
   override. Without it, the board workflow starts for a comment by any bot on a factory ticket, and
   stops after its first job if it wasn't the factory's.
 - A project without a board is fine: the board steps say so and do nothing.
+
+### Stack
+
+- The builder and the PR checks no longer assume npm. The toolchain, its version, the install command
+  and the builder's commands come from [`stack`](configuration.md#stack). Without it, they are the
+  same as before: Node 22.22.3 and `npm ci`. The builder may also run `npx jest`.
+- The PR checks job now loads the settings, so an invalid `factory.config.json` fails it. It deletes
+  the engine again before the project's code runs, so the project's tools don't scan it.
+- npm's cache is only used if the project has an npm lockfile.
+- The default sensitive paths no longer have the Vite, Vitest, ESLint, Playwright and TypeScript
+  configuration files. Projects add their own with `sensitive_paths_add`. A project with its own list
+  sees no change.
 
 ### Where files come from
 

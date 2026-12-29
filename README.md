@@ -12,8 +12,9 @@ Add the `factory` label to an issue, and a team of Claude Code agents takes it f
 
 A project board, per-ticket reports and weekly metrics show what happened and what it cost.
 
-> **Status:** public alpha. The engine was moved here from its first project and is not
-> generalised yet: it still assumes an npm project. See [docs/phase-1-notes.md](docs/phase-1-notes.md).
+> **Status:** public alpha. Node, Python, Go, Java and Rust projects can be set up with
+> [`stack`](docs/configuration.md#stack), but so far the factory has only been used on a Node project.
+> See [docs/phase-1-notes.md](docs/phase-1-notes.md).
 
 ## What is where
 
@@ -24,9 +25,9 @@ A project board, per-ticket reports and weekly metrics show what happened and wh
 | `factory/agents/` | The agents' instructions |
 | `factory/claude/` | Claude Code settings and guardrail hooks |
 | `factory/routing.json` | Which reviewers and models run at each risk level |
-| `factory/defaults.json`, `schema/` | The default settings, and the schema of `factory.config.json` |
+| `factory/defaults.json`, `factory/toolchains.json`, `schema/` | The default settings, each toolchain's defaults, and the schema of `factory.config.json` |
 | `templates/callers/` | The workflow files a project copies |
-| `templates/checks/` | Presets for the project's `scripts/checks.sh`: `node-vitest`, `nestjs-jest`, `python-pytest` |
+| `templates/checks/` | Presets for the project's `scripts/checks.sh`: `node-vitest`, `nestjs-jest`, `python-pytest`, `go-test`, `rust-cargo`, `gradle` |
 | `templates/factory.config.json` | Example settings, with every key |
 | `templates/project/` | Example project rules for the agents |
 | `tests/` | Offline tests of the board rules, the config loader and the agent installer |
@@ -67,7 +68,7 @@ one agent only, `.factory/agents/`. See [docs/agents.md](docs/agents.md).
 - **Variable** (in the project): `FACTORY_APP_CLIENT_ID`; optional `FACTORY_BOT_NAME`, to override
   the bot name taken from the app.
 - **Settings:** `factory.config.json` in the project's root: autonomy, rounds, time zone, reviewers,
-  board, sensitive paths and routing. See [docs/configuration.md](docs/configuration.md). The older
+  board, sensitive paths, stack and routing. See [docs/configuration.md](docs/configuration.md). The older
   `FACTORY_*` variables still work but are deprecated.
 
 ## Releasing

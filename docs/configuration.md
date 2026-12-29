@@ -48,7 +48,7 @@ The "Load config" step prints each setting and its source.
 | `human_reviewers` | variable `FACTORY_HUMAN_REVIEWERS` (comma-separated) |
 | `board` | variables `FACTORY_PROJECT_OWNER` and `FACTORY_PROJECT_NUMBER` |
 | `sensitive_paths` | file `.github/factory-sensitive-paths.txt` |
-| `routing` | none |
+| `sensitive_paths_add`, `stack`, `routing` | none |
 
 ## Keys
 
@@ -108,15 +108,90 @@ in the board's address (`.../projects/4`); both are needed. Default: `null`, no 
 Extended regular expressions (`grep -E`), matched against the paths a PR changes. If one matches,
 the PR always waits for a human, and the reviewers in `routing.sensitive_paths_add` run too.
 
-Your list **replaces** the default list, so copy the entries you want to keep from
-[factory/defaults.json](../factory/defaults.json). Three are always included, because these files
-set the rules: `^\.github/`, `^factory\.config\.json$` and `^\.factory/`.
+The [default list](../factory/defaults.json) fits every stack: CI and agent files, `scripts/checks.sh`,
+`.env` files, Docker, migrations, login, payments, infrastructure, and the package files and lockfiles
+of the supported toolchains.
+
+**Your list REPLACES the default list.** To keep the defaults and only add to them, use
+[`sensitive_paths_add`](#sensitive_paths_add) instead. If you do replace it, copy the entries you want
+to keep. Three are always included, because these files set the rules: `^\.github/`,
+`^factory\.config\.json$` and `^\.factory/`.
 
 In JSON, write each backslash twice.
 
 ```json
 { "sensitive_paths": ["(^|/)auth/", "(^|/)migrations?/", "package\\.json$", "^\\.claude/", "^CLAUDE\\.md$"] }
 ```
+
+### `sensitive_paths_add`
+
+More sensitive paths, added to the default list, or to your own list if you have one. Default: `[]`.
+
+This is the place for your project's build and tool configuration, which the defaults don't cover. For
+a Vite project, for example:
+
+```json
+{
+  "sensitive_paths_add": [
+    "^vite\\.config\\.ts$",
+    "^vitest\\.config\\.ts$",
+    "^eslint\\.config\\.js$",
+    "^playwright\\.config\\.ts$",
+    "^tsconfig.*\\.json$"
+  ]
+}
+```
+
+Not the same as `routing.sensitive_paths_add`, which adds reviewers, not paths.
+
+### `stack`
+
+What the runner needs to build and test the project. It is used in two places: where the builder works,
+and where `scripts/checks.sh` runs on a PR. Default: `{ "toolchain": "node" }`.
+
+| Key | What |
+|---|---|
+| `toolchain` | `node`, `python`, `go`, `java`, `rust` or `none` |
+| `version` | The toolchain's version, always in quotes (`"3.10"`, not `3.10`) |
+| `install` | One line of Bash that installs the dependencies, run in the project's root. `""`: nothing |
+| `commands` | More commands the builder may run |
+
+Each toolchain has its own defaults for what you leave out:
+
+| `toolchain` | `version` | `install` |
+|---|---|---|
+| `node` | `22.22.3` | `npm ci` |
+| `python` | `3.12` | `pip install -r requirements.txt`, if that file exists |
+| `go` | `1.23` | `go mod download` |
+| `java` (Temurin) | `21` | `./gradlew dependencies` |
+| `rust` | the one on the runner | `cargo fetch` |
+| `none` | not allowed | nothing |
+
+```json
+{
+  "stack": {
+    "toolchain": "python",
+    "version": "3.13",
+    "install": "pip install -r requirements.txt -r requirements-dev.txt",
+    "commands": ["make lint", "alembic upgrade:*"]
+  }
+}
+```
+
+**`install`** must also install the tools `scripts/checks.sh` uses, such as ruff or pytest. Examples:
+
+- pnpm: `corepack enable && pnpm install --frozen-lockfile`
+- uv: `pip install uv && uv sync`
+- Maven: `./mvnw -B dependency:go-offline`
+
+**`commands`** are Claude Code permission patterns without `Bash(...)`. `make lint` allows exactly that
+command; `make:*` allows every command that starts with `make`. Quotes, commas and shell operators are
+not possible. They are added to the toolchain's own commands, in
+[factory/toolchains.json](../factory/toolchains.json). `bash scripts/checks.sh` is always allowed. The
+factory's [guardrails](agents.md#guardrails) still apply: a denied command stays denied.
+
+The settings come from the base branch, so a PR can't change what is installed or allowed for itself.
+There are matching `scripts/checks.sh` presets in [templates/checks/](../templates/checks/).
 
 ### `routing`
 

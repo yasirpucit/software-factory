@@ -33,6 +33,7 @@ def read_json(path):
 DEFAULTS = read_json("factory/defaults.json")
 ROUTING = read_json("factory/routing.json")
 SCHEMA = read_json("schema/factory.config.schema.json")
+TOOLCHAINS = read_json("factory/toolchains.json")
 
 
 class FakeGitHub(http.server.BaseHTTPRequestHandler):
@@ -63,6 +64,16 @@ class FakeGitHub(http.server.BaseHTTPRequestHandler):
 class Result:
     def __init__(self, process, outputs):
         self.code, self.log, self.out = process.returncode, process.stdout + process.stderr, outputs
+
+    def plain(self):
+        """The outputs without the file paths and the stack."""
+        return {k: v for k, v in self.out.items() if not k.endswith("_file") and not k.startswith("stack_")}
+
+    def stack(self):
+        return tuple(self.out[f"stack_{k}"] for k in ("toolchain", "version", "install"))
+
+    def commands(self):
+        return self.out["stack_commands"].split(",")
 
     def paths(self):
         with open(self.out["sensitive_paths_file"], encoding="utf-8") as f:
@@ -118,7 +129,7 @@ class LoadConfig(unittest.TestCase):
             LEGACY: "^old/\n"}}, ALL_VARS)
         self.assertEqual(r.code, 0, r.log)
         self.assertNotIn(NOTICE, r.log)
-        self.assertEqual({k: r.out[k] for k in r.out if not k.endswith("_file")}, {
+        self.assertEqual(r.plain(), {
             "autonomy": "auto-medium", "max_rounds": "0", "timezone": "Europe/Berlin", "human_reviewers": "bob,carol",
             "board_owner": "my-org", "board_number": "2"})
         self.assertEqual(r.paths(), ["^db/", r"^\.github/", r"^factory\.config\.json$", r"^\.factory/"])
@@ -151,7 +162,7 @@ class LoadConfig(unittest.TestCase):
         r = self.load({"": {LEGACY: "# comment\n\n^old/\n(^|/)auth/\r\n"}}, ALL_VARS)
         self.assertEqual(r.code, 0, r.log)
         self.assertIn(f"::notice::{NOTICE}", r.log)
-        self.assertEqual({k: r.out[k] for k in r.out if not k.endswith("_file")}, {
+        self.assertEqual(r.plain(), {
             "autonomy": "auto-low", "max_rounds": "5", "timezone": "Asia/Qatar",
             "human_reviewers": "alice,my-org/leads", "board_owner": "alice", "board_number": "7"})
         # The old list doesn't know factory.config.json: a PR must not add one unseen.
@@ -160,7 +171,7 @@ class LoadConfig(unittest.TestCase):
 
     def test_no_file_and_no_variables_uses_defaults(self):
         r = self.load({"": {}}, {name: "" for name in ALL_VARS})
-        self.assertEqual({k: r.out[k] for k in r.out if not k.endswith("_file")}, {
+        self.assertEqual(r.plain(), {
             "autonomy": "suggest", "max_rounds": "3", "timezone": "UTC", "human_reviewers": "",
             "board_owner": "", "board_number": ""})
         self.assertEqual(r.paths(), DEFAULTS["sensitive_paths"])
@@ -191,6 +202,15 @@ class LoadConfig(unittest.TestCase):
             ({"routing": {"hihg": {}}}, 'routing: unknown key "hihg"'),
             ({"routing": {"high": {"approver": None}}}, "routing.high.approver: must be a string, got null"),
             ({"routing": {"high": {"reviewers": {"code": "opus --max-turns 9"}}}}, "routing.high.reviewers.code: "),
+            ({"stack": {"toolchain": "ruby"}}, 'stack.toolchain: must be one of "node", "python", "go", "java"'),
+            ({"stack": {"version": 3.12}}, "stack.version: must be a string, got 3.12"),
+            ({"stack": {"toolchain": "none", "version": "1"}}, 'stack.version: the toolchain "none" has no version'),
+            ({"stack": {"install": "a\nb"}}, "stack.install: "),
+            ({"stack": {"commands": ["make test", 'x" --dangerous']}}, "stack.commands[1]: "),
+            ({"stack": {"commands": ["a,b"]}}, "stack.commands[0]: "),
+            ({"stack": {"commands": ["*"]}}, "stack.commands[0]: "),
+            ({"stack": {"commands": ["Bash(make)"]}}, "stack.commands[0]: "),
+            ({"sensitive_paths_add": ["(oops"]}, 'sensitive_paths_add[0]: "(oops" is not a valid extended regular'),
             ([], "must hold a JSON object"),
             ('{"autonomy": "suggest",}', "is not valid JSON"),
         ]
@@ -227,12 +247,82 @@ class LoadConfig(unittest.TestCase):
         expected["sensitive_paths_add"]["security"] = None
         self.assertEqual(r.routing(), expected)
 
+    # ---- sensitive paths
+
+    def test_sensitive_paths_add_extends_the_defaults(self):
+        r = self.load({"": {CONFIG: {"sensitive_paths_add": ["^db/", "Dockerfile"]}}})
+        self.assertEqual(r.paths(), DEFAULTS["sensitive_paths"] + ["^db/"])
+
+    def test_sensitive_paths_add_extends_the_projects_own_lists(self):
+        always = [r"^\.github/", r"^factory\.config\.json$", r"^\.factory/"]
+        r = self.load({"": {CONFIG: {"sensitive_paths": ["^a/"], "sensitive_paths_add": ["^b/"]}}})
+        self.assertEqual(r.paths(), ["^a/", "^b/", *always])
+        r = self.load({"": {CONFIG: {"sensitive_paths_add": ["^b/"]}, LEGACY: "^old/\n"}})
+        self.assertEqual(r.paths(), ["^old/", "^b/", *always])
+
+    def test_default_paths_match_the_files_of_every_stack(self):
+        r = self.load({"": {}})
+        sensitive = """package.json web/package-lock.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb npm-shrinkwrap.json
+            requirements.txt pyproject.toml poetry.lock uv.lock Pipfile Pipfile.lock go.mod tools/go.sum
+            Cargo.toml crates/a/Cargo.lock pom.xml build.gradle app/build.gradle.kts settings.gradle gradle.lockfile
+            gradle/wrapper/gradle-wrapper.jar gradlew mvnw.cmd scripts/checks.sh .github/CODEOWNERS .env""".split()
+        normal = "vite.config.ts vitest.config.ts eslint.config.js playwright.config.ts tsconfig.app.json src/a.go".split()
+        out = subprocess.run(["grep", "-Ef", r.out["sensitive_paths_file"]], input="\n".join(sensitive + normal),
+                             capture_output=True, text=True).stdout.split()
+        self.assertEqual(out, sensitive)
+
+    # ---- stack
+
+    def test_toolchain_defaults(self):
+        expected = {
+            "node": ("22.22.3", "npm ci", "npm test:*"),
+            "python": ("3.12", "if [ -f requirements.txt ]; then pip install -r requirements.txt; fi", "pytest:*"),
+            "go": ("1.23", "go mod download", "go test:*"),
+            "java": ("21", "./gradlew dependencies", "./gradlew test:*"),
+            "rust": ("", "cargo fetch", "cargo test:*"),
+            "none": ("", "", None),
+        }
+        self.assertEqual(set(expected), set(TOOLCHAINS))
+        for toolchain, (version, install, command) in expected.items():
+            with self.subTest(toolchain):
+                r = self.load({"": {CONFIG: {"stack": {"toolchain": toolchain}}}})
+                self.assertEqual(r.code, 0, r.log)
+                self.assertEqual(r.stack(), (toolchain, version, install))
+                self.assertEqual(r.commands()[-1], "Bash(bash scripts/checks.sh)")
+                if command:
+                    self.assertIn(f"Bash({command})", r.commands())
+                else:
+                    self.assertEqual(len(r.commands()), 1)
+
+    def test_no_stack_means_node(self):
+        for files in ({}, {CONFIG: {}}, {CONFIG: {"stack": {}}}):
+            self.assertEqual(self.load({"": files}).stack(), ("node", "22.22.3", "npm ci"))
+
+    def test_stack_values_replace_and_commands_add(self):
+        r = self.load({"": {CONFIG: {"stack": {"toolchain": "go", "version": "1.25.x", "install": "",
+                                              "commands": ["make lint", "go test:*", "golangci-lint run:*"]}}}})
+        self.assertEqual(r.stack(), ("go", "1.25.x", ""))
+        self.assertEqual(r.commands(), [f"Bash({c})" for c in TOOLCHAINS["go"]["commands"]]
+                         + ["Bash(make lint)", "Bash(golangci-lint run:*)", "Bash(bash scripts/checks.sh)"])
+
+    def test_workflows_know_every_toolchain(self):
+        for name in ("build", "review"):
+            with open(os.path.join(REPO, f".github/workflows/{name}.yml"), encoding="utf-8") as f:
+                text = f.read()
+            for toolchain in set(TOOLCHAINS) - {"none"}:
+                self.assertEqual(text.count(f"stack_toolchain == '{toolchain}'"), 1, f"{toolchain} in {name}.yml")
+
     # ---- the files that must agree
 
     def test_schema_defaults_match_the_defaults_file(self):
         for key, value in {**DEFAULTS, "routing": ROUTING}.items():
             self.assertEqual(SCHEMA["properties"][key]["default"], value, key)
         self.assertEqual(set(SCHEMA["properties"]), {"$schema", *DEFAULTS})
+        self.assertEqual(SCHEMA["properties"]["stack"]["properties"]["toolchain"]["enum"], list(TOOLCHAINS))
+        pattern = SCHEMA["properties"]["stack"]["properties"]["commands"]["items"]["pattern"]
+        for toolchain in TOOLCHAINS.values():
+            for command in toolchain["commands"]:
+                self.assertRegex(command, pattern)
 
     def test_example_is_valid_and_has_every_key(self):
         example = read_json("templates/factory.config.json")

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks for a Python project tested with pytest.
 # Copy to scripts/checks.sh and run from the project root, with the environment active.
-# The factory's workflows only set up Node so far: they don't install Python packages yet.
+# In the factory, set "stack" in factory.config.json: toolchain "python", and an "install" command
+# that installs everything listed below.
 # Expects:
 #   - pyproject.toml, with the ruff, mypy and pytest settings if the defaults don't fit
 #   - installed: the project's dependencies, ruff, mypy, pytest and, for a package, build

@@ -137,8 +137,6 @@ jobs:
             schema
           persist-credentials: false
 
-      # Nothing below uses the settings yet, but a mistake in factory.config.json shows up here,
-      # before an agent runs.
       - name: Load config
         id: config
         if: steps.proof.outputs.ok == 'true'
@@ -209,14 +207,44 @@ jobs:
           # The project's own rules come from its base branch, not from the branch being built.
           bash .factory-engine/factory/scripts/install_agents.sh "origin/$BASE"
 
-      # EDIT: install your project's dependencies so the agent can run tests.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.proof.outputs.ok == 'true'
+      # Set up the project's toolchain ("stack" in factory.config.json).
+      - name: Set up Node.js
+        if: steps.proof.outputs.ok == 'true' && steps.config.outputs.stack_toolchain == 'node'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.22.3
-          cache: npm
-      - run: npm ci
-        if: steps.proof.outputs.ok == 'true'
+          node-version: ${{ steps.config.outputs.stack_version }}
+          # The npm cache needs npm's lockfile; projects with another package manager have none.
+          cache: ${{ hashFiles('package-lock.json', 'npm-shrinkwrap.json') != '' && 'npm' || '' }}
+      - name: Set up Python
+        if: steps.proof.outputs.ok == 'true' && steps.config.outputs.stack_toolchain == 'python'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.config.outputs.stack_version }}
+      - name: Set up Go
+        if: steps.proof.outputs.ok == 'true' && steps.config.outputs.stack_toolchain == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.config.outputs.stack_version }}
+      - name: Set up Java
+        if: steps.proof.outputs.ok == 'true' && steps.config.outputs.stack_toolchain == 'java'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ steps.config.outputs.stack_version }}
+      # The runner already has Rust: only another version needs installing.
+      - name: Set up Rust
+        if: steps.proof.outputs.ok == 'true' && steps.config.outputs.stack_toolchain == 'rust' && steps.config.outputs.stack_version != ''
+        env:
+          VERSION: ${{ steps.config.outputs.stack_version }}
+        run: |
+          rustup toolchain install "$VERSION" --profile minimal --component clippy --component rustfmt
+          rustup default "$VERSION"
+
+      - name: Install the project's dependencies
+        if: steps.proof.outputs.ok == 'true' && steps.config.outputs.stack_install != ''
+        env:
+          INSTALL: ${{ steps.config.outputs.stack_install }}
+        run: bash -euo pipefail -c "$INSTALL"
 
       - name: Run builder agent
         if: steps.proof.outputs.ok == 'true'
@@ -226,7 +254,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
           allowed_bots: ${{ vars.FACTORY_BOT_NAME || format('{0}[bot]', steps.app.outputs.app-slug) }}
-          # The factory bot authors the PR, so fix mode would otherwise deny npm/npx/bash.
+          # The factory bot authors the PR, so fix mode would otherwise deny the build tools and bash.
           # Safe here: the trigger is gated to trusted actors, and guard-bash.sh still applies.
           restrict_untrusted_prs: "false"
           prompt: |
@@ -235,12 +263,12 @@ jobs:
             If .factory/review.md exists, you are fixing review findings: address every blocking item.
             Implement, add tests, run the checks from CLAUDE.md, then return your result.
             Before finishing, run bash scripts/checks.sh and fix any failures you caused.
-          # EDIT: allow the commands your stack needs (pytest, ruff, go test, ...).
+          # stack_commands: the toolchain's own commands, the project's stack.commands and checks.sh.
           claude_args: |
             --agent factory-builder
             --settings '{"disableAllHooks":false}'
             --max-turns 100
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm test:*),Bash(npm run lint:*),Bash(npm run build:*),Bash(npx tsc:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git rm:*),Bash(ls:*),Bash(bash scripts/checks.sh),Bash(npx vitest:*),StructuredOutput"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git rm:*),Bash(ls:*),${{ steps.config.outputs.stack_commands }},StructuredOutput"
             --json-schema '{"type":"object","properties":{"status":{"type":"string","enum":["done","blocked"]},"pr_title":{"type":"string"},"summary":{"type":"string"},"checks_passed":{"type":"boolean"},"question":{"type":"string"}},"required":["status","summary"]}'
 
       - name: Commit, push and open or update the PR

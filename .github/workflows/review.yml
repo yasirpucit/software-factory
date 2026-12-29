@@ -45,12 +45,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22.22.3
-          cache: npm
       # checks.sh comes from the BASE branch, so a PR can't weaken its own checks.
-      # Runs before npm ci: no PR code has run while the token is in use.
+      # This and every step before the install run no PR code, so none runs while the token is in use.
       - name: Get check script from base branch
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,7 +61,73 @@ jobs:
           else
             cp scripts/checks.sh /tmp/checks.sh
           fi
-      - run: npm ci
+
+      - name: Check out the factory engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yasirpucit/software-factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-engine
+          sparse-checkout: |
+            factory
+            schema
+          persist-credentials: false
+
+      - name: Load config
+        id: config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_AUTONOMY: ${{ vars.FACTORY_AUTONOMY }}
+          FACTORY_MAX_ROUNDS: ${{ vars.FACTORY_MAX_ROUNDS }}
+          FACTORY_TIMEZONE: ${{ vars.FACTORY_TIMEZONE }}
+          FACTORY_HUMAN_REVIEWERS: ${{ vars.FACTORY_HUMAN_REVIEWERS }}
+          FACTORY_PROJECT_OWNER: ${{ vars.FACTORY_PROJECT_OWNER }}
+          FACTORY_PROJECT_NUMBER: ${{ vars.FACTORY_PROJECT_NUMBER }}
+        run: python3 .factory-engine/factory/scripts/load_config.py
+
+      # The project's linters and tests must not pick up the factory's own files.
+      - name: Remove the factory engine
+        run: rm -rf .factory-engine
+
+      # Set up the project's toolchain ("stack" in factory.config.json).
+      - name: Set up Node.js
+        if: steps.config.outputs.stack_toolchain == 'node'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.config.outputs.stack_version }}
+          # The npm cache needs npm's lockfile; projects with another package manager have none.
+          cache: ${{ hashFiles('package-lock.json', 'npm-shrinkwrap.json') != '' && 'npm' || '' }}
+      - name: Set up Python
+        if: steps.config.outputs.stack_toolchain == 'python'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.config.outputs.stack_version }}
+      - name: Set up Go
+        if: steps.config.outputs.stack_toolchain == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.config.outputs.stack_version }}
+      - name: Set up Java
+        if: steps.config.outputs.stack_toolchain == 'java'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ steps.config.outputs.stack_version }}
+      # The runner already has Rust: only another version needs installing.
+      - name: Set up Rust
+        if: steps.config.outputs.stack_toolchain == 'rust' && steps.config.outputs.stack_version != ''
+        env:
+          VERSION: ${{ steps.config.outputs.stack_version }}
+        run: |
+          rustup toolchain install "$VERSION" --profile minimal --component clippy --component rustfmt
+          rustup default "$VERSION"
+
+      - name: Install the project's dependencies
+        if: steps.config.outputs.stack_install != ''
+        env:
+          INSTALL: ${{ steps.config.outputs.stack_install }}
+        run: bash -euo pipefail -c "$INSTALL"
+
       - name: Run checks
         id: checks
         env:

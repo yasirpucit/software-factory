@@ -76,7 +76,7 @@ jobs:
             schema
           persist-credentials: false
 
-      # Nothing below uses the settings yet, but a mistake in factory.config.json shows up here,
+      # Nothing below uses the settings, but a mistake in factory.config.json shows up here,
       # before an agent runs.
       - name: Load config
         id: config

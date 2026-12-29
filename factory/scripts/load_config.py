@@ -5,7 +5,9 @@ Each setting comes from the first of these that has it:
   1. factory.config.json in the project
   2. the older places: the FACTORY_* repo variables and .github/factory-sensitive-paths.txt
   3. factory/defaults.json, with factory/routing.json as the routing
-Objects (routing) are merged key by key; lists and single values replace.
+Objects (routing, stack) are merged key by key; lists and single values replace.
+sensitive_paths_add is added to the list that sensitive_paths ends up with. What stack leaves out
+comes from the toolchain's entry in factory/toolchains.json.
 
 The project's files are read through the GitHub API, from the pull request's BASE branch on
 pull request events and from the default branch otherwise. Never from the PR's head, so a PR
@@ -13,8 +15,9 @@ can't change the rules it is judged by. The file is checked against
 schema/factory.config.schema.json; an invalid setting stops the job with an error.
 
 Outputs: autonomy, max_rounds, timezone, human_reviewers (comma-separated), board_owner and
-board_number (empty without a board), and the files sensitive_paths_file (one extended regex
-per line) and routing_file.
+board_number (empty without a board), stack_toolchain, stack_version and stack_install (both may
+be empty), stack_commands (the builder's Bash rules, for --allowedTools), and the files
+sensitive_paths_file (one extended regex per line) and routing_file.
 
 Needs GH_TOKEN with read access to the project's contents, and the usual GITHUB_* and RUNNER_*
 variables. Python standard library only.
@@ -37,6 +40,9 @@ LEGACY_PATHS_FILE = ".github/factory-sensitive-paths.txt"
 # Always sensitive, also when a project replaces the list: these files set the rules, so a PR
 # that changes them must never be merged without a human.
 ALWAYS_SENSITIVE = [r"^\.github/", r"^factory\.config\.json$", r"^\.factory/"]
+
+# The builder must run the project's checks, whatever the stack is.
+ALWAYS_ALLOWED = "bash scripts/checks.sh"
 
 
 class ConfigError(Exception):
@@ -188,7 +194,9 @@ def check_setting(key, value, schema):
     problems = check(value, schema["properties"][key], schema, key)
     if not problems and key == "timezone":
         problems = [f"{key}: {p}" for p in check_timezone(value)]
-    if not problems and key == "sensitive_paths":
+    if not problems and key == "stack" and value.get("toolchain") == "none" and "version" in value:
+        problems = [f"{key}.version: the toolchain \"none\" has no version, remove this key"]
+    if not problems and key in ("sensitive_paths", "sensitive_paths_add"):
         problems = [f"{key}[{i}]: {p}" for i, v in enumerate(value) for p in check_regex(v)]
     return problems
 
@@ -274,6 +282,13 @@ def merge(base, over):
     return {**base, **{k: merge(base.get(k), v) for k, v in over.items()}}
 
 
+def complete_stack(stack):
+    """Fills in what the project left out, from the toolchain's own defaults."""
+    own = read_json("factory", "toolchains.json")[stack["toolchain"]]
+    commands = own["commands"] + stack.get("commands", []) + [ALWAYS_ALLOWED]
+    return {**own, **stack, "commands": list(dict.fromkeys(commands))}
+
+
 def load():
     """The settings, and where each one came from."""
     schema = read_json("schema", "factory.config.schema.json")
@@ -291,8 +306,9 @@ def load():
         settings[key] = merge(settings[key], value)
         sources[key] = f"{CONFIG_FILE} on {project.label}"
 
-    paths = settings["sensitive_paths"]
-    settings["sensitive_paths"] = paths + [p for p in ALWAYS_SENSITIVE if p not in paths]
+    paths = settings["sensitive_paths"] + settings.pop("sensitive_paths_add") + ALWAYS_SENSITIVE
+    settings["sensitive_paths"] = list(dict.fromkeys(paths))
+    settings["stack"] = complete_stack(settings["stack"])
     return settings, sources
 
 
@@ -314,6 +330,10 @@ def write_outputs(settings):
         "human_reviewers": ",".join(settings["human_reviewers"]),
         "board_owner": board["owner"],
         "board_number": board["number"],
+        "stack_toolchain": settings["stack"]["toolchain"],
+        "stack_version": settings["stack"]["version"],
+        "stack_install": settings["stack"]["install"],
+        "stack_commands": ",".join(f"Bash({c})" for c in settings["stack"]["commands"]),
         "sensitive_paths_file": paths_file,
         "routing_file": routing_file,
     }
@@ -330,7 +350,10 @@ def main():
         return 1
     write_outputs(settings)
     for key, value in settings.items():
-        print(f"{key}: {json.dumps(value, ensure_ascii=False)}  [{sources[key]}]")
+        source = sources[key]
+        if key == "sensitive_paths" and sources["sensitive_paths_add"] != "default":
+            source += f", with sensitive_paths_add from {sources['sensitive_paths_add']}"
+        print(f"{key}: {json.dumps(value, ensure_ascii=False)}  [{source}]")
     return 0
 
 

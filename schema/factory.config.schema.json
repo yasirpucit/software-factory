@@ -73,6 +73,7 @@
         "^\\.github/",
         "^\\.claude/",
         "^CLAUDE\\.md$",
+        "^scripts/checks\\.sh$",
         "(^|/)migrations?/",
         "(^|/)prisma/schema\\.prisma$",
         "(^|/)auth/",
@@ -83,23 +84,79 @@
         "docker-compose",
         "\\.env",
         "package\\.json$",
+        "(^|/)(package-lock|npm-shrinkwrap)\\.json$",
+        "(^|/)pnpm-lock\\.yaml$",
+        "(^|/)yarn\\.lock$",
+        "(^|/)bun\\.lockb?$",
         "requirements\\.txt$",
-        "^scripts/checks\\.sh$",
-        "^eslint\\.config\\.js$",
-        "^tsconfig.*\\.json$",
-        "^vitest\\.config\\.ts$",
-        "^vite\\.config\\.ts$",
-        "^package-lock\\.json$",
+        "(^|/)pyproject\\.toml$",
+        "(^|/)(poetry|uv)\\.lock$",
+        "(^|/)Pipfile(\\.lock)?$",
+        "(^|/)go\\.(mod|sum)$",
+        "(^|/)Cargo\\.(toml|lock)$",
+        "(^|/)pom\\.xml$",
+        "(^|/)(build|settings)\\.gradle(\\.kts)?$",
+        "(^|/)gradle\\.lockfile$",
+        "(^|/)gradle/wrapper/",
+        "(^|/)(gradlew|mvnw)(\\.bat|\\.cmd)?$",
         "^\\.github/factory-routing\\.json$",
-        "^playwright\\.config\\.ts$",
         "^factory\\.config\\.json$",
         "^\\.factory/"
       ],
-      "description": "Extended regular expressions (grep -E), matched against the paths a PR changes. If one matches, the PR always waits for a human. Your list replaces the default list, but ^\\.github/, ^factory\\.config\\.json$ and ^\\.factory/ are always included.",
+      "description": "Extended regular expressions (grep -E), matched against the paths a PR changes. If one matches, the PR always waits for a human. Your list REPLACES the default list; to only add to it, use sensitive_paths_add. ^\\.github/, ^factory\\.config\\.json$ and ^\\.factory/ are always included.",
       "items": {
-        "type": "string",
-        "pattern": "^(?!\\s*(#|$))[^\\r\\n]+$",
-        "description": "One extended regular expression: not empty, on one line, not starting with #."
+        "$ref": "#/$defs/path_pattern"
+      }
+    },
+    "sensitive_paths_add": {
+      "type": "array",
+      "default": [],
+      "description": "Regular expressions added to the list from sensitive_paths, or to the default list if you don't set one.",
+      "items": {
+        "$ref": "#/$defs/path_pattern"
+      }
+    },
+    "stack": {
+      "type": "object",
+      "default": {
+        "toolchain": "node"
+      },
+      "additionalProperties": false,
+      "description": "What the runner needs to build and test the project.",
+      "properties": {
+        "toolchain": {
+          "type": "string",
+          "enum": [
+            "node",
+            "python",
+            "go",
+            "java",
+            "rust",
+            "none"
+          ],
+          "default": "node",
+          "description": "What to set up: Node.js, Python, Go, Java (Temurin) or Rust (the runner's rustup). none: nothing."
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9^~<>=*][A-Za-z0-9 .*^~<>=/_+-]*$",
+          "description": "The toolchain's version, as a string. Defaults: node 22.22.3, python 3.12, go 1.23, java 21; rust uses the version on the runner. Not allowed with none."
+        },
+        "install": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]*$",
+          "description": "One line of Bash that installs the project's dependencies, run in the project's root. Empty: nothing to install. Defaults: node \"npm ci\"; python \"pip install -r requirements.txt\" if that file exists; go \"go mod download\"; java \"./gradlew dependencies\"; rust \"cargo fetch\"; none nothing."
+        },
+        "commands": {
+          "type": "array",
+          "default": [],
+          "description": "More Bash commands the builder may run, added to the toolchain's own (factory/toolchains.json). bash scripts/checks.sh is always allowed.",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_./][A-Za-z0-9_./:=@+* -]*$",
+            "description": "A Claude Code permission pattern without Bash(), such as \"make test\" or \"npx playwright test:*\"; no quotes, commas or shell operators."
+          }
+        }
       }
     },
     "routing": {
@@ -271,6 +328,11 @@
           "description": "The security reviewer's model, or null for no security review."
         }
       }
+    },
+    "path_pattern": {
+      "type": "string",
+      "pattern": "^(?!\\s*(#|$))[^\\r\\n]+$",
+      "description": "One extended regular expression: not empty, on one line, not starting with #."
     }
   }
 }
