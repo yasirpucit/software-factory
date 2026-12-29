@@ -38,9 +38,10 @@ jobs:
       - name: Check the scripts' syntax
         run: |
           set -euo pipefail
-          for FILE in factory/scripts/*.sh factory/claude/hooks/*.sh templates/checks/*.sh; do
+          for FILE in factory/scripts/*.sh factory/claude/hooks/*.sh install.sh; do
             bash -n "$FILE"
           done
+          shellcheck install.sh
 
       # PyYAML (pinned) goes in a venv, because the system Python refuses pip installs (PEP 668).
       - name: Install PyYAML
@@ -56,3 +57,6 @@ jobs:
 
       - name: Test the agent installer
         run: python3 tests/test_install_agents.py
+
+      - name: Test the installer
+        run: python3 tests/test_installer.py

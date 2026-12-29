@@ -16,6 +16,20 @@ A project board, per-ticket reports and weekly metrics show what happened and wh
 > [`stack`](docs/configuration.md#stack), but so far the factory has only been used on a Node project.
 > See [docs/phase-1-notes.md](docs/phase-1-notes.md).
 
+## Install it in a project
+
+In the project's repository:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yasirpucit/software-factory/v0/install.sh -o /tmp/install-factory.sh
+bash /tmp/install-factory.sh --dry-run   # shows the plan, changes nothing
+bash /tmp/install-factory.sh
+```
+
+It detects the stack, commits the files to a new branch without pushing it, and prints what is left to
+do. Or tell Claude Code "install the software factory in this repo" and give it a link to
+[INSTALL.md](INSTALL.md), which also has the manual steps.
+
 ## What is where
 
 | Path | What |
@@ -27,15 +41,16 @@ A project board, per-ticket reports and weekly metrics show what happened and wh
 | `factory/routing.json` | Which reviewers and models run at each risk level |
 | `factory/defaults.json`, `factory/toolchains.json`, `schema/` | The default settings, each toolchain's defaults, and the schema of `factory.config.json` |
 | `templates/callers/` | The workflow files a project copies |
-| `templates/checks/` | Presets for the project's `scripts/checks.sh`: `node-vitest`, `nestjs-jest`, `python-pytest`, `go-test`, `rust-cargo`, `gradle` |
 | `templates/factory.config.json` | Example settings, with every key |
 | `templates/project/` | Example project rules for the agents |
-| `tests/` | Offline tests of the board rules, the config loader and the agent installer |
+| `templates/reports/` | The README of a project's `factory-reports` branch |
+| `install.sh`, `factory/installer/` | The installer: detects the stack and writes `scripts/checks.sh` and `factory.config.json` |
+| `tests/` | Offline tests of the board rules, the config loader, the agent installer and the installer, with sample projects in `tests/fixtures/` |
 
 ## How a project calls it
 
-Copy `templates/callers/*.yml` into the project's `.github/workflows/`, keeping the file names.
-Each one holds the triggers and permissions, and calls the workflow here:
+The installer copies `templates/callers/*.yml` into the project's `.github/workflows/`. Keep the file
+names. Each one holds the triggers and permissions, and calls the workflow here:
 
 ```yaml
 jobs:

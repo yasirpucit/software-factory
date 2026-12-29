@@ -1,0 +1,16 @@
+factory	5319e7	Owned by the AI software factory
+factory:needs-human	d93f0b	Factory is waiting for a human
+factory:ready	0e8a16	Spec agreed, ready to build
+factory:building	fbca04	Builder agent is working
+factory:in-review	1d76db	Reviewer agents are working
+factory:changes-requested	e99695	Approver sent it back to the builder
+factory:approved	0e8a16	Approved by the factory gate, auto-merge set
+factory:rejected	b60205	Intake rejected the ticket
+factory:rescoped	5319e7	Intake built a first slice; follow-ups suggested
+factory:error	b60205	Factory run failed, see the comment
+risk:low	c2e0c6	Factory risk score
+risk:medium	fef2c0	Factory risk score
+risk:high	f9d0c4	Factory risk score
+surface:ui	bfdadc	Changes what users see or click
+surface:security	d4c5f9	Touches login, tokens, permissions or user data
+factory-metrics	5319e7	Weekly factory metrics (not a ticket)

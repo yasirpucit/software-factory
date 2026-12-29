@@ -191,7 +191,8 @@ not possible. They are added to the toolchain's own commands, in
 factory's [guardrails](agents.md#guardrails) still apply: a denied command stays denied.
 
 The settings come from the base branch, so a PR can't change what is installed or allowed for itself.
-There are matching `scripts/checks.sh` presets in [templates/checks/](../templates/checks/).
+The [installer](../INSTALL.md) detects the stack, and writes this section and a matching
+`scripts/checks.sh`.
 
 ### `routing`
 

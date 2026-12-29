@@ -1,0 +1,5 @@
+{
+  // Only lists references, like the one of Vite's template.
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }]
+}
